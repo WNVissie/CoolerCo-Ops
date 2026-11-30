@@ -137,11 +137,11 @@ function ScanBox({ wh, onDone }) {
   const [cam, setCam] = useState(false)
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
-  async function go(raw) {
-    const c = (codeCandidates(raw)[0] || raw || '').trim(); if (!c) return
+  async function go(raw, confirm = false) {
+    const c = (confirm ? raw : (codeCandidates(raw)[0] || raw || '')).trim(); if (!c) return
     setBusy(true); setCode('')
     const { data, error } = mode === 'receive'
-      ? await supabase.rpc('coolerco_register_receive', { p_code: c, p_warehouse: wh || null })
+      ? await supabase.rpc('coolerco_register_receive', confirm ? { p_code: c, p_warehouse: wh || null, p_confirm: true } : { p_code: c, p_warehouse: wh || null })
       : await supabase.rpc('coolerco_register_check', { p_code: c })
     setBusy(false)
     const bad = error || data?.ok === false || data?.found === false || (mode === 'check' && data?.free === false)
@@ -169,6 +169,8 @@ function ScanBox({ wh, onDone }) {
           <div className={`form-msg ${res.bad ? 'error' : 'success'}`} style={{ marginTop: 8 }}>
             {res.error ? (/register_(receive|check)/.test(res.error) ? 'Needs database script 066.' : res.error)
               : d.reason === 'not_found' || d.found === false ? `⛔ “${res.c}” is not a cooler we know.`
+              : d.reason === 'at_store' ? <>⚠️ <b>{d.asset_number}</b> — the register says it is at <b>{d.store}</b> and no case is bringing it back. Check the cooler, then{' '}
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => go(d.asset_number, true)}>📥 Receive anyway</button></>
               : res.mode === 'receive' ? <>📥 <b>{d.asset_number}</b> — {d.message}{bay ? <> · {bay.icon} {bay.label}</> : null}</>
               : <>🔎 <b>{d.asset_number}</b> · {bay ? `${bay.icon} ${bay.label}` : d.bay} · {d.status}{d.open_case ? ` · case ${d.open_case}` : ''} — {d.free ? '✅ free to pick for a case' : `⛔ not available: ${d.why}`}</>}
           </div>)}
