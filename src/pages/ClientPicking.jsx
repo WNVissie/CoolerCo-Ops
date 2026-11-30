@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import Drawer from '../components/Drawer'
 import CameraScan, { codeCandidates } from '../components/CameraScan'
 import { supabase } from '../lib/supabase'
+import { printLabel, printLabelDirect, isIphone } from '../lib/labels'
 import { num, WAREHOUSES, WH_NAMES, condColor, CASE_TYPE_ICON } from '../lib/helpers'
 import { useClientScope, ClientBadge } from '../components/ClientScope'
 
@@ -147,11 +148,18 @@ function PickDrawer({ line, onClose, onDone }) {
   const [code, setCode] = useState('')
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [labelled, setLabelled] = useState({}) // asset → has_label (register)
+  const [needLabel, setNeedLabel] = useState(null) // picked cooler without a barcode → print before it leaves
   useEffect(() => {
     if (!line) return
-    setList(null); setErr(null); setOther(null); setReason(''); setCode('')
+    setList(null); setErr(null); setOther(null); setReason(''); setCode(''); setNeedLabel(null)
     supabase.rpc('coolerco_client_pick_candidates', { p_case: line.case_number, p_limit: 20 })
-      .then(({ data, error }) => { if (error) setErr(error.message); setList(data || []) })
+      .then(({ data, error }) => {
+        if (error) setErr(error.message); setList(data || [])
+        const ids = (data || []).map(c => c.asset_number)
+        if (ids.length) supabase.from('coolerco_assets').select('asset_number,has_label').eq('client_code', line.client_code).in('asset_number', ids)
+          .then(({ data: d }) => setLabelled(Object.fromEntries((d || []).map(x => [x.asset_number, x.has_label]))))
+      })
   }, [line])
 
   async function pick(asset, how = 'screen', why = null) {
@@ -161,7 +169,22 @@ function PickDrawer({ line, onClose, onDone }) {
     if (error) { buzz(true); return setErr(error.message) }
     if (r?.error === 'other_model') { buzz(true); setOther({ asset: r.asset, model: r.model, how }); return }
     if (r?.error) { buzz(true); return setErr(`${r.asset ? r.asset + ': ' : ''}${ERR[r.error] || r.error}${r.status ? ` (${r.status})` : ''}`) }
-    buzz(false); onDone(`📦 ${r.asset} picked for ${line.point_of_sale}${r.model_match === false ? ' (other model)' : ''}.`)
+    buzz(false)
+    const done = `📦 ${r.asset} picked for ${line.point_of_sale}${r.model_match === false ? ' (other model)' : ''}.`
+    // 🏷 every cooler leaves with a barcode (Wanda 30 Nov): a camera read proves the label is on; otherwise check the register
+    const client = line.client_code
+    const { data: a } = await supabase.from('coolerco_assets').select('asset_number,serial_number,model_code,has_label').eq('client_code', client).eq('asset_number', r.asset).maybeSingle()
+    if (how === 'camera') { if (a && !a.has_label) supabase.rpc('coolerco_register_label_set', { p_client: client, p_asset: r.asset }).then(() => {}, () => {}); return onDone(done) }
+    if (a && !a.has_label) return setNeedLabel({ ...a, client, done })
+    onDone(done)
+  }
+  async function printNeeded(direct) {
+    const n = needLabel
+    const lab = { name: n.asset_number, bar_code: n.asset_number, local_code: n.serial_number, product_variant: n.model_code, warehouse: line.warehouse_code || '' }
+    const how = direct ? await printLabelDirect(lab) : await printLabel(lab)
+    if (how === 'cancelled') return
+    await supabase.rpc('coolerco_register_label_set', { p_client: n.client, p_asset: n.asset_number }).then(() => {}, () => {})
+    onDone(`${n.done} 🏷 Barcode sent to print — stick it on before loading.`)
   }
   const scanned = (raw, how) => { const c = codeCandidates(raw)[0] || raw; setCode(c); pick(c, how) }
 
@@ -179,6 +202,15 @@ function PickDrawer({ line, onClose, onDone }) {
           <button className="btn btn-primary btn-sm" disabled={busy || !code.trim()}>Pick</button>
         </form>
         {err && <div className="form-msg error">{err}</div>}
+        {needLabel && (
+          <div className="label-prompt" style={{ marginBottom: 10 }}>
+            <div>🏷 <b>{needLabel.asset_number}</b> is picked but has <b>no barcode</b> yet — print it and stick it on before it leaves the warehouse.</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+              {!isIphone() && <button className="btn btn-primary btn-sm" onClick={() => printNeeded(true)}>🖨 Print barcode</button>}
+              <button className="btn btn-ghost btn-sm" onClick={() => printNeeded(false)}>📲 Brother app / image</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => { supabase.rpc('coolerco_register_label_set', { p_client: needLabel.client, p_asset: needLabel.asset_number }).then(() => {}, () => {}); onDone(needLabel.done) }}>It has one</button>
+            </div>
+          </div>)}
         {other && (
           <div className="req-box" style={{ borderColor: 'var(--purple, #7c3aed)', marginBottom: 10, fontSize: 11.5 }}>
             <div><b>{other.asset}</b> is a <b>{other.model || 'different model'}</b> — not the model asked for. Why use it?</div>
@@ -202,6 +234,7 @@ function PickDrawer({ line, onClose, onDone }) {
                 {c.condition && <span className={`tag tag-${condColor(c.condition)}`}>{c.condition}</span>}
                 {c.branding && <span className="tag tag-neutral">{c.branding}</span>}
                 {!c.same_model && <span className="tag tag-purple">🔁 other model</span>}
+                {labelled[c.asset_number] === false || labelled[c.asset_number] === null ? <span className="tag tag-orange">🏷 no barcode</span> : null}
               </div>
             </div>
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => pick(c.asset_number)}>Pick</button>

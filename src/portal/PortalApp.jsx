@@ -67,6 +67,7 @@ export default function PortalApp({ token }) {
   const [contactNote, setContactNote] = useState(null)
   const [hit, setHit] = useState(null) // open case that stopped this request
   const [store, setStore] = useState(null) // saved store details (script 042); null = tab hidden
+  const [scanned, setScanned] = useState(null) // cooler from a cooler sticker (script 065)
 
   async function load() {
     setErr(null)
@@ -74,6 +75,10 @@ export default function PortalApp({ token }) {
     if (error) { setErr(isNetErr(error) ? NET_MSG + ' Your request was not sent yet.' : error.message); return }
     if (data?.error) { setErr(ERRORS[data.error] || data.error); return }
     setCtx(data); setName(n => n || data.contact?.name || ''); setPhone(p => p || data.contact?.phone || '')
+    // 🧊 opened from a cooler sticker (/k/… → ?a=<asset>): that cooler is chosen and "Repair" is suggested
+    const scannedAsset = new URLSearchParams(window.location.search).get('a')
+    const hitAsset = scannedAsset && (data.assets || []).find(x => x.asset === scannedAsset)
+    if (hitAsset) { setAsset(a => a || hitAsset); setKind(k => k || 'repair'); setScanned(hitAsset) }
     // Catalogue / family pictures (only those that exist), fetched in one call
     const paths = [...new Set([...(data.catalogue || []).map(c => c.photo), ...(data.assets || []).map(a => a.photo)].filter(Boolean))]
     if (paths.length) {
@@ -220,10 +225,11 @@ export default function PortalApp({ token }) {
 
           {step === 0 && (
             <div className="p-card">
+              {scanned && <div className="p-note" style={{ marginBottom: 10 }}>🧊 You scanned cooler <b>{scanned.barcode || scanned.asset}</b>{scanned.family || scanned.product ? ` · ${scanned.family || scanned.product}` : ''}</div>}
               <h3>What do you need?</h3>
               <div className="p-kinds">
                 {KINDS.map(k => (
-                  <button key={k.key} className={`p-kind ${kind === k.key ? 'sel' : ''}`} onClick={() => { setKind(k.key); setAsset(null); setFamily(null) }}
+                  <button key={k.key} className={`p-kind ${kind === k.key ? 'sel' : ''}`} onClick={() => { setKind(k.key); setAsset(k.key !== 'new' && scanned ? scanned : null); setFamily(null) }}
                     disabled={k.key !== 'new' && !ctx.assets.length}>
                     <span className="p-kind-ico">{k.icon}</span><strong>{k.label}</strong><small>{k.desc}</small>
                   </button>

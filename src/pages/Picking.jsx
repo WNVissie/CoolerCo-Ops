@@ -3,13 +3,13 @@ import Topbar from '../components/Topbar'
 import { useClientScope } from '../components/ClientScope'
 import Drawer from '../components/Drawer'
 import CameraScan from '../components/CameraScan'
-import LabelPrompt from '../components/LabelPrompt'
+import LabelPrompt, { labelAfterScan } from '../components/LabelPrompt'
 import PickingLegacy from './PickingLegacy'
 import ClientPicking from './ClientPicking'
 import { useAccess } from '../lib/access'
 import { supabase } from '../lib/supabase'
 import { num, WAREHOUSES, WH_NAMES, whCaseName, condColor, CASE_TYPE_ICON } from '../lib/helpers'
-import { entryTimer } from '../lib/labels'
+import { entryTimer, printLabel, printLabelDirect, isIphone } from '../lib/labels'
 
 // 📦 Picking (script 024). Same routing prep as the routing app, but CoolerCo helps:
 //  ✨ suggests the best RTW cooler per stop (family → requested condition → brand → model), fills a whole day in one tap
@@ -128,6 +128,24 @@ function MagnumPicking({ switcher, onOther }) {
     supabase.from('coolerco_cases').select('case_number,client_code').in('case_number', nums)
       .then(({ data: d }) => setClientOf(Object.fromEntries((d || []).map(x => [x.case_number, x.client_code]))))
   }, [data])
+  // 🏷 every cooler leaves with a barcode (Wanda 30 Nov): label status of the coolers chosen for a stop (script 023)
+  const [labelOf, setLabelOf] = useState({})
+  useEffect(() => {
+    const ids = [...new Set((data?.lines || []).map(l => l.selected_asset).filter(Boolean))]
+    if (!ids.length) return setLabelOf({})
+    supabase.from('coolerco_asset_labels').select('asset,status').in('asset', ids)
+      .then(({ data: d, error }) => { if (!error) setLabelOf(Object.fromEntries((d || []).map(x => [x.asset, x.status]))) })
+  }, [data])
+  const needsLabel = l => l.selected_asset && (['needed', 'printed'].includes(labelOf[l.selected_asset])
+    || (l.selected_bar_code && !String(l.selected_bar_code).startsWith('11') && labelOf[l.selected_asset] !== 'confirmed'))
+  async function printFor(l) {
+    const a = { name: l.selected_asset, bar_code: l.selected_bar_code, local_code: l.selected_local_code, product_variant: l.selected_variant || l.selected_base, warehouse: WH_NAMES[wh] }
+    const how = isIphone() ? await printLabel(a) : await printLabelDirect(a)
+    if (how === 'cancelled') return
+    await supabase.rpc('coolerco_label_mark', { p_assets: [l.selected_asset], p_action: 'printed', p_reason: labelOf[l.selected_asset] ? null : 'never_labelled' }).then(() => {}, () => {})
+    setLabelOf(m => ({ ...m, [l.selected_asset]: 'printed' }))
+    setMsg({ t: `🏷 ${l.selected_bar_code} sent to print — stick it on, then scan it to pick (that confirms the label).` })
+  }
   const nameOf = useClientScope().clients?.reduce((m, c) => ({ ...m, [c.code]: c.name }), {}) || {}
   const isClientCase = n => looksCoolerCo(n) && !!clientOf[n] && clientOf[n] !== 'MAGNUM'
 
@@ -253,6 +271,9 @@ function MagnumPicking({ switcher, onOther }) {
                             {l.selected_condition && <span className={`tag tag-${condColor(l.selected_condition)}`}>{l.selected_condition}</span>}
                             {l.selected_brand && <span className="tag tag-neutral">{l.selected_brand}</span>}
                           </div>
+                          {needsLabel(l) && (labelOf[l.selected_asset] === 'printed'
+                            ? <div className="tag tag-blue" style={{ marginTop: 3 }}>🏷 printed · scan it to pick</div>
+                            : <button className="btn btn-sm btn-primary" style={{ marginTop: 3 }} onClick={() => printFor(l)} title="This cooler has no readable barcode — it must leave with one">🏷 Print barcode first</button>)}
                         </> : <span className="text3">—</span>}
                       </td>
                       <td style={{ fontSize: 11 }}>
@@ -472,7 +493,7 @@ function PickScan({ day, wh, onPicked, onClose }) {
     const good = out.result === 'picked'
     buzz(!good); beep(!good && out.result !== 'choose_stop')
     setRes({ ...out, code: k, how, sent: extra })
-    if (good) onPicked()
+    if (good) { onPicked(); if (how !== 'typed' && out.asset) labelAfterScan(out.asset) }
     inp.current?.focus()
   }
   const again = extra => send(res.code, res.how, { route: res.sent.route, case: res.sent.case, ...extra })

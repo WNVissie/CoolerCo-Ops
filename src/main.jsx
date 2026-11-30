@@ -7,9 +7,12 @@ import './lib/install' // catch the browser's install prompt early (📲 Install
 // Public customer portal lives at /p/<link-token>: no login, its own small bundle
 const PortalApp = lazyPage(() => import('./portal/PortalApp.jsx'))
 const ConcPortal = lazyPage(() => import('./portal/ConcPortal.jsx'))
+const CoolerTag = lazyPage(() => import('./portal/CoolerTag.jsx'))
 const FieldApp = lazyPage(() => import('./field/FieldApp.jsx'))
 const App = lazyPage(() => import('./App.jsx'))
 const m = window.location.pathname.match(/^\/p\/([A-Za-z0-9_-]{10,})\/?$/)
+// Cooler sticker (script 065): /k/<token> → the store the cooler stands at now
+const k = window.location.pathname.match(/^\/k\/([A-Za-z0-9_-]{10,})\/?$/)
 // Concessionaire portal: /c/<personal link> (PIN) or /c/view#s=<staff session>
 const c = window.location.pathname.match(/^\/c\/([A-Za-z0-9_-]{4,})\/?$/)
 // CoolerCo Field (installable app for warehouse teams + drivers): /field, /field/scan, /field/trip, /field/cases
@@ -24,6 +27,8 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     {m
       ? <Suspense fallback={null}><PortalApp token={m[1]} /></Suspense>
+      : k
+      ? <Suspense fallback={null}><CoolerTag token={k[1]} /></Suspense>
       : c
         ? <Suspense fallback={null}><ConcPortal link={c[1]} /></Suspense>
         : f

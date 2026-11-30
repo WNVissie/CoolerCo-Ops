@@ -138,6 +138,48 @@ export async function printStoreSticker(store, { direct = !isIphone(), tape = ge
   return printDirect(Array.from({ length: Math.max(1, copies) }, () => blob), tape, tapeOf(tape).store)
 }
 
+// 🧊 Cooler sticker (script 065): QR = /k/<token> → the store the cooler stands at NOW, cooler already chosen.
+// Printed next to (not instead of) the barcode label. Text: CoolerCo · scan to report a fault · cooler no.
+export async function coolerStickerPng({ url, barcode, model }, tape) {
+  const T = tapeOf(tape), H = mm(T.print), W = mm(T.store), k = T.print / 18
+  const QR = await import('qrcode')
+  const c = document.createElement('canvas')
+  c.width = W; c.height = H
+  const g = c.getContext('2d')
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H)
+  const qr = document.createElement('canvas')
+  await QR.toCanvas(qr, String(url), { errorCorrectionLevel: 'M', margin: 0, width: H, color: { dark: '#000', light: '#fff' } })
+  g.drawImage(qr, 0, 0, H, H)
+  const x = H + mm(2.2), maxW = W - x - mm(0.8)
+  const fit = (t, weight, size) => {
+    g.font = `${weight} ${size}px Arial, Helvetica, sans-serif`
+    let s = String(t || '')
+    while (g.measureText(s).width > maxW && s.length > 4) s = s.slice(0, -2)
+    return s === String(t || '') ? s : s + '…'
+  }
+  g.fillStyle = '#000'; g.textBaseline = 'top'
+  let y = mm(0.3)
+  const big = mm(4.6 * k), mid = mm(2.9 * k), small = mm(2.4 * k)
+  g.fillText(fit('CoolerCo', 800, big), x, y); y += big + mm(0.5 * k)
+  g.fillText(fit('Scan to report a fault', 700, mid), x, y); y += mid + mm(0.2)
+  g.fillText(fit('with this cooler', 700, mid), x, y); y += mid + mm(0.6 * k)
+  g.fillText(fit(`Cooler ${barcode || ''}`, 400, small), x, y); y += small + mm(0.2)
+  if (k > 0.9 && model) g.fillText(fit(model, 400, small), x, y)
+  return new Promise(res => c.toBlob(res, 'image/png'))
+}
+// items: [{ asset, barcode, model }] of ONE client. Gets (or makes) each cooler's token, then prints / shares.
+export async function printCoolerStickers(client, items, { direct = !isIphone(), tape = getTape() } = {}) {
+  const { supabase } = await import('./supabase')
+  const { data, error } = await supabase.rpc('coolerco_cooler_tags_for', { p_client: client || 'MAGNUM', p_assets: items.map(i => i.asset), p_printed: true })
+  if (error) throw new Error(/coolerco_cooler_tags_for/.test(error.message) ? 'Cooler stickers need database script 065.' : error.message)
+  const tok = Object.fromEntries((data || []).map(r => [r.asset, r.token]))
+  const blobs = await Promise.all(items.filter(i => tok[i.asset]).map(i =>
+    coolerStickerPng({ url: `${window.location.origin}/k/${tok[i.asset]}`, barcode: i.barcode || i.asset, model: i.model }, tape)))
+  if (!blobs.length) throw new Error('No sticker could be made.')
+  if (!direct) return shareOrDownload(blobs[0], `cooler-${items[0].barcode || items[0].asset}.png`)
+  return printDirect(blobs, tape, tapeOf(tape).store)
+}
+
 // P-touch Editor database file (CSV, UTF-8 with BOM so Excel and P-touch read it cleanly)
 export function ptouchCsv(rows, name) {
   const cols = ['Barcode', 'LocalCode', 'Model', 'Warehouse', 'Bay', 'Area']

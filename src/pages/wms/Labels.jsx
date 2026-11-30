@@ -4,7 +4,8 @@ import Topbar from '../../components/Topbar'
 import CameraScan, { codeCandidates } from '../../components/CameraScan'
 import { supabase } from '../../lib/supabase'
 import { fmt, num, BAYS } from '../../lib/helpers'
-import { printLabel, printLabelDirect, isIphone, ptouchCsv, REASON_LABEL } from '../../lib/labels'
+import { printLabel, printLabelDirect, printCoolerStickers, isIphone, ptouchCsv, REASON_LABEL } from '../../lib/labels'
+import FindCooler from '../../components/FindCooler'
 import TapePicker, { useTape } from '../../components/TapePicker'
 
 // 🏷 Asset labels (script 023). The COM barcode is re-printed (QR + number) on the Brother P-touch, 24 mm tape.
@@ -64,6 +65,14 @@ export default function Labels() {
       if (await markPrinted(chosen)) { setMsg({ t: `✓ ${chosen.length} marked as printed.` }); setTick(t => t + 1) }
     }
   }
+  async function batchStickers() {
+    if (!chosen.length) return
+    if (chosen.length > 50 && !confirm(`Print ${chosen.length} cooler stickers in one go?`)) return
+    try {
+      await printCoolerStickers('MAGNUM', chosen.map(r => ({ asset: r.asset, barcode: r.bar_code, model: r.product_variant || r.product_base })), { tape })
+      setMsg({ t: `🧊 ${chosen.length} cooler stickers sent to print.` })
+    } catch (e) { setMsg({ bad: true, t: String(e.message || e) }) }
+  }
   async function batchFile() {
     if (!chosen.length) return
     ptouchCsv(chosen, `PTouch_labels_${wh || 'ALL'}_${new Date().toLocaleDateString('en-CA')}.csv`)
@@ -110,6 +119,7 @@ export default function Labels() {
           <ConfirmScan onDone={() => setTick(t => t + 1)} />
 
           {msg && <div className={`form-msg ${msg.bad ? 'error' : 'success'}`}>{msg.t}</div>}
+          <FindCooler tape={tape} />
           <div className="card">
             <div className="card-header" style={{ flexWrap: 'wrap', gap: 6 }}>
               <span className="card-title">🏷 To label {wh && `· ${wh}`}</span>
@@ -121,6 +131,7 @@ export default function Labels() {
               <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 <TapePicker tape={tape} onChange={setTape} />
                 {!isIphone() && <button className="btn btn-primary btn-sm" disabled={!chosen.length} onClick={batchPrint} title="All chosen labels to the printer in one print job">🖨 Print {num(chosen.length)}</button>}
+                <button className="btn btn-ghost btn-sm" disabled={!chosen.length} onClick={batchStickers} title="Cooler stickers: QR opens the store the cooler stands at now (customer reports a fault on that cooler)">🧊 Stickers {num(chosen.length)}</button>
                 <button className="btn btn-ghost btn-sm" disabled={!chosen.length} onClick={batchFile} title="CSV for P-touch Editor (PC) — link it to your QR + text template">⬇ P-touch file ({num(chosen.length)})</button>
               </span>
             </div>
