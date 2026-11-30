@@ -84,7 +84,7 @@ export default function CaseActions({ caseNumber, onChanged }) {
     setBusy(false)
     if (error) return setMsg({ bad: true, t: error.message })
     if (data?.error) return setMsg({ bad: true, t: ERR[data.error] || data.error })
-    setMsg({ t: `✅ Case cancelled — logged in the case history.${data?.on_route ? ` Marked as cancelled on route ${data.on_route}.` : ''}` }); setCancelOpen(false); setReason(''); setNote('')
+    setMsg({ t: `✅ Case cancelled — logged in the case history.${data?.on_route ? ` Marked as cancelled on route ${data.on_route}.` : ''}${data?.expected_back ? ' 🚚 The cooler is on the truck: it is on 📥 Expected back until it is scanned back into the warehouse.' : ''}` }); setCancelOpen(false); setReason(''); setNote('')
     load(); loadOpts(); onChanged?.()
   }
 
