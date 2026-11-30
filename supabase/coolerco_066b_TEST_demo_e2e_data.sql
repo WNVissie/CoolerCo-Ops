@@ -25,8 +25,8 @@ select 'DEMO', v.n, v.s, v.m, v.b, v.c, 'In warehouse, ready to work', 'Warehous
   ) v(n, s, m, b, c, d, l)
  where not exists (select 1 from public.coolerco_assets a where a.client_code = 'DEMO' and a.asset_number = v.n);
 
-insert into public.coolerco_field_slots (warehouse_code, worker_type, slot_no, routeiq_username, person_name, user_id, active, notes, updated_by)
-select 'JHB', v.t, 91, v.r, v.p, (select id from auth.users where email = v.e), true, 'e2e demo 066b', 'e2e demo 066b'
+insert into public.coolerco_field_slots (warehouse_code, worker_type, slot_no, routeiq_username, person_name, user_id, active, notes)
+select 'JHB', v.t, 91, v.r, v.p, (select id from auth.users where email = v.e), true, 'e2e demo 066b'
   from (values ('driver', 'DEMOGTD1', 'Thabo (Demo driver)', 'dmd001@field.smartpartners.co.za'),
                ('technician', 'DEMOGTT1', 'Lerato (Demo technician)', 'dmt001@field.smartpartners.co.za')) v(t, r, p, e)
  where not exists (select 1 from public.coolerco_field_slots s where s.routeiq_username = v.r)
