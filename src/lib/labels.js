@@ -3,12 +3,21 @@
 //  1. one label  → PNG image → phone "Share" → Brother app (iPrint&Label / Design&Print), or download on a PC
 //  2. a batch    → CSV for P-touch Editor (PC): link it to a template with a QR + text field, print the run in bay order
 
-// 24 mm tape prints about 18 mm high. Drawn at 360 dpi: 18 mm ≈ 255 px. Width ≈ 58 mm.
+// Tape (Wanda 30 Nov: TZe 24 mm, 18 mm for testing). The P-touch prints about 18 mm high on 24 mm tape and
+// about 14 mm on 18 mm tape (kept a little inside the printable band). Drawn at 360 dpi. Choice remembered per device.
 const DPI = 360
 const mm = v => Math.round(v / 25.4 * DPI)
-const H = mm(18), W = mm(58)
+export const TAPES = {
+  24: { tape: 24, print: 18, asset: 58, store: 66 },
+  18: { tape: 18, print: 14, asset: 50, store: 58 },
+}
+export const getTape = () => { try { return localStorage.getItem('cc_tape') === '18' ? 18 : 24 } catch { return 24 } }
+export const setTape = t => { try { localStorage.setItem('cc_tape', String(t)) } catch { /* private mode */ } }
+const tapeOf = t => TAPES[t] || TAPES[getTape()]
 
-export async function labelPng({ bar_code, local_code, model, warehouse }) {
+// Asset label: QR = the barcode number only (reps scan it with their Magnum apps) + the number in text.
+export async function labelPng({ bar_code, local_code, model, warehouse }, tape) {
+  const T = tapeOf(tape), H = mm(T.print), W = mm(T.asset), k = T.print / 18
   const QR = await import('qrcode')
   const c = document.createElement('canvas')
   c.width = W; c.height = H
@@ -21,14 +30,14 @@ export async function labelPng({ bar_code, local_code, model, warehouse }) {
   // Text: the number big, then local code / model / warehouse small (for a quick "right cooler?" check)
   const x = H + mm(2.5), maxW = W - x - mm(1)
   g.fillStyle = '#000'; g.textBaseline = 'top'
-  let size = mm(8)
+  let size = mm(6.8 * k)
   g.font = `700 ${size}px Arial, Helvetica, sans-serif`
-  while (g.measureText(bar_code).width > maxW && size > mm(4)) { size -= 2; g.font = `700 ${size}px Arial, Helvetica, sans-serif` }
+  while (g.measureText(bar_code).width > maxW && size > mm(4 * k)) { size -= 2; g.font = `700 ${size}px Arial, Helvetica, sans-serif` }
   g.fillText(String(bar_code), x, mm(0.6))
-  const small = mm(2.6)
+  const small = mm(2.6 * k)
   g.font = `400 ${small}px Arial, Helvetica, sans-serif`
   const lines = [local_code && `Local ${local_code}`, model, warehouse].filter(Boolean)
-  lines.slice(0, 3).forEach((t, i) => {
+  lines.slice(0, k < 0.9 ? 2 : 3).forEach((t, i) => {
     let s = String(t)
     while (g.measureText(s).width > maxW && s.length > 4) s = s.slice(0, -2)
     g.fillText(s === String(t) ? s : s + '…', x, mm(0.6) + size + mm(0.8) + i * (small + mm(0.5)))
@@ -51,7 +60,8 @@ export async function shareOrDownload(blob, name) {
 // 🖨 Straight to the printer: the browser's own print window with a page the size of 24 mm tape.
 // PC: pick the Brother P-touch (its Windows/Mac driver). Android: needs Brother's free "Print Service Plugin"
 // (Play Store) so the P-touch shows in the print list. iPhone: P-touch is not an AirPrint printer → use the Brother app.
-export function printDirect(blobs) {
+export function printDirect(blobs, tape, len) {
+  const T = tapeOf(tape), w = len || T.asset
   return new Promise(resolve => {
     const urls = blobs.map(b => URL.createObjectURL(b))
     const f = document.createElement('iframe')
@@ -60,11 +70,11 @@ export function printDirect(blobs) {
     const d = f.contentDocument
     d.open()
     d.write(`<!doctype html><html><head><title>Labels</title><style>
-      @page { size: 64mm 24mm; margin: 0 }
+      @page { size: ${w + 6}mm ${T.tape}mm; margin: 0 }
       html, body { margin: 0; padding: 0 }
-      .l { width: 64mm; height: 24mm; display: flex; align-items: center; justify-content: center; page-break-after: always; break-after: page }
+      .l { width: ${w + 6}mm; height: ${T.tape}mm; display: flex; align-items: center; justify-content: center; page-break-after: always; break-after: page }
       .l:last-child { page-break-after: auto; break-after: auto }
-      img { width: 58mm; height: 18mm; display: block }
+      img { width: ${w}mm; height: ${T.print}mm; display: block }
     </style></head><body>${urls.map(u => `<div class="l"><img src="${u}"></div>`).join('')}</body></html>`)
     d.close()
     const done = () => { setTimeout(() => { urls.forEach(u => URL.revokeObjectURL(u)); f.remove() }, 1000); resolve('printed') }
@@ -78,23 +88,54 @@ export function printDirect(blobs) {
 }
 export const isIphone = () => /iPhone|iPad|iPod/i.test(navigator.userAgent)
 
-const labelBlob = asset => labelPng({
+const labelBlob = (asset, tape) => labelPng({
   bar_code: asset.bar_code, local_code: asset.local_code,
   model: asset.product_variant || asset.product_base,
   warehouse: asset.warehouse || String(asset.assign_account || '').replace(/^RTMA\s+/, ''),
-})
-export async function printLabelDirect(assets) {
+}, tape)
+export async function printLabelDirect(assets, tape = getTape()) {
   const list = Array.isArray(assets) ? assets : [assets]
-  return printDirect(await Promise.all(list.map(labelBlob)))
+  return printDirect(await Promise.all(list.map(a => labelBlob(a, tape))), tape)
 }
 
-export async function printLabel(asset) {
-  const blob = await labelPng({
-    bar_code: asset.bar_code, local_code: asset.local_code,
-    model: asset.product_variant || asset.product_base,
-    warehouse: asset.warehouse || String(asset.assign_account || '').replace(/^RTMA\s+/, ''),
-  })
-  return shareOrDownload(blob, `label-${asset.bar_code}.png`)
+export async function printLabel(asset, tape = getTape()) {
+  return shareOrDownload(await labelBlob(asset, tape), `label-${asset.bar_code}.png`)
+}
+
+// 🏪 Store sticker for the cooler / counter: the store's customer-portal QR (same link as the A5 sheet) +
+// "CoolerCo · scan to report a fault" + store name. 24 mm tape: QR 18 mm square (fine for a phone camera at
+// 10-20 cm); 18 mm tape: QR 14 mm - still reads, but test it with a phone before printing a batch.
+export async function storeStickerPng({ url, name, code }, tape) {
+  const T = tapeOf(tape), H = mm(T.print), W = mm(T.store), k = T.print / 18
+  const QR = await import('qrcode')
+  const c = document.createElement('canvas')
+  c.width = W; c.height = H
+  const g = c.getContext('2d')
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H)
+  const qr = document.createElement('canvas')
+  await QR.toCanvas(qr, String(url), { errorCorrectionLevel: 'L', margin: 0, width: H, color: { dark: '#000', light: '#fff' } })
+  g.drawImage(qr, 0, 0, H, H)
+  const x = H + mm(2.2), maxW = W - x - mm(0.8)
+  const fit = (t, weight, size) => {
+    g.font = `${weight} ${size}px Arial, Helvetica, sans-serif`
+    let s = String(t || '')
+    while (g.measureText(s).width > maxW && s.length > 4) s = s.slice(0, -2)
+    return s === String(t || '') ? s : s + '…'
+  }
+  g.fillStyle = '#000'; g.textBaseline = 'top'
+  let y = mm(0.3)
+  const big = mm(4.6 * k), mid = mm(2.9 * k), small = mm(2.4 * k)
+  g.fillText(fit('CoolerCo', 800, big), x, y); y += big + mm(0.5 * k)
+  g.fillText(fit('Scan to report a fault,', 700, mid), x, y); y += mid + mm(0.2)
+  g.fillText(fit('collection or new cooler', 700, mid), x, y); y += mid + mm(0.6 * k)
+  g.fillText(fit(name, 400, small), x, y); y += small + mm(0.2)
+  if (k > 0.9 && code) g.fillText(fit(code, 400, small), x, y)
+  return new Promise(res => c.toBlob(res, 'image/png'))
+}
+export async function printStoreSticker(store, { direct = !isIphone(), tape = getTape(), copies = 1 } = {}) {
+  const blob = await storeStickerPng(store, tape)
+  if (!direct) return shareOrDownload(blob, `store-qr-${store.code || 'link'}.png`)
+  return printDirect(Array.from({ length: Math.max(1, copies) }, () => blob), tape, tapeOf(tape).store)
 }
 
 // P-touch Editor database file (CSV, UTF-8 with BOM so Excel and P-touch read it cleanly)

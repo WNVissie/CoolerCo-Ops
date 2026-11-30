@@ -5,6 +5,8 @@ import { supabase } from '../lib/supabase'
 import { Link } from 'react-router-dom'
 import { fmt, num, WH_NAMES } from '../lib/helpers'
 import { useClientScope, ClientBadge } from '../components/ClientScope'
+import TapePicker, { useTape } from '../components/TapePicker'
+import { printStoreSticker, isIphone } from '../lib/labels'
 
 // Create / share the customer portal link for a store (one link per POS).
 const portalUrl = token => `${window.location.origin}/p/${token}`
@@ -294,6 +296,7 @@ function ClientOutlets({ scope, client, onOpen }) {
 function LinkDetail({ link, onSaved }) {
   const scope = useClientScope()
   const [form, setForm] = useState({ contact_name: link.contact_name || '', contact_number: link.contact_number || '', mobile_number: link.mobile_number || '', ...('client_code' in link ? { client_code: link.client_code || 'MAGNUM' } : {}) })
+  const [tape, setTape] = useTape()
   const [qr, setQr] = useState(null)
   const [msg, setMsg] = useState(null)
   const [history, setHistory] = useState([])
@@ -328,6 +331,9 @@ function LinkDetail({ link, onSaved }) {
     setMsg(error ? { type: 'err', text: error.message } : { type: 'ok', text: '✓ Saved (change logged)' })
     if (!error) onSaved(data)
   }
+  async function sticker(direct) {
+    await printStoreSticker({ url, name: link.point_of_sale, code: link.pos_local_code }, { direct, tape })
+  }
   async function toggle() {
     const { data: { user } } = await supabase.auth.getUser()
     const { data, error } = await supabase.from('coolerco_portal_links').update({ active: !link.active, updated_by: user?.email }).eq('id', link.id).select().single()
@@ -344,8 +350,14 @@ function LinkDetail({ link, onSaved }) {
           <div className="chip-row" style={{ marginTop: 8 }}>
             <button className="btn btn-ghost btn-sm" onClick={() => { navigator.clipboard?.writeText(url); setMsg({ type: 'ok', text: '✓ Link copied' }) }}>📋 Copy</button>
             <a className="btn btn-ghost btn-sm" href={url} target="_blank" rel="noreferrer">👁 Open</a>
-            <button className="btn btn-ghost btn-sm" onClick={() => printQr(link, url)}>🖨 Print QR</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => printQr(link, url)} title="A5 sheet on a normal printer (or save as PDF)">🖨 Print QR (A5)</button>
           </div>
+          <div className="chip-row" style={{ marginTop: 6, alignItems: 'center' }}>
+            <TapePicker tape={tape} onChange={setTape} />
+            {!isIphone() && <button className="btn btn-ghost btn-sm" onClick={() => sticker(true)} title="Small sticker on the Brother P-touch — print window, choose the P-touch">🏷 P-touch sticker</button>}
+            <button className="btn btn-ghost btn-sm" onClick={() => sticker(false)} title="Phone: share to the Brother app · PC: download the image">📲</button>
+          </div>
+          {tape === 18 && <div className="text3" style={{ fontSize: 10.5 }}>18 mm tape makes a small QR (14 mm) — test it with a phone camera first.</div>}
         </div>
       </div>
 

@@ -5,6 +5,7 @@ import CameraScan, { codeCandidates } from '../../components/CameraScan'
 import { supabase } from '../../lib/supabase'
 import { fmt, num, BAYS } from '../../lib/helpers'
 import { printLabel, printLabelDirect, isIphone, ptouchCsv, REASON_LABEL } from '../../lib/labels'
+import TapePicker, { useTape } from '../../components/TapePicker'
 
 // 🏷 Asset labels (script 023). The COM barcode is re-printed (QR + number) on the Brother P-touch, 24 mm tape.
 //  To label  : RTMA stock with no physical label (barcode not starting "11", or flagged lost at a scan), sorted for a walk
@@ -27,6 +28,7 @@ export default function Labels() {
   const [err, setErr] = useState(null)
   const [msg, setMsg] = useState(null)
   const [tick, setTick] = useState(0)
+  const [tape, setTape] = useTape()
 
   useEffect(() => { supabase.rpc('coolerco_label_summary').then(({ data, error }) => { if (error) setErr(needsScript(error)); setSummary(data || []) }) }, [tick])
   useEffect(() => {
@@ -116,7 +118,8 @@ export default function Labels() {
                 {[['all', 'All'], ['needed', 'To print'], ['printed', 'Printed · scan it']].map(([k, l]) =>
                   <button type="button" key={k} className={`seg-btn${status === k ? ' on' : ''}`} onClick={() => setStatus(k)}>{l}</button>)}
               </div>
-              <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <TapePicker tape={tape} onChange={setTape} />
                 {!isIphone() && <button className="btn btn-primary btn-sm" disabled={!chosen.length} onClick={batchPrint} title="All chosen labels to the printer in one print job">🖨 Print {num(chosen.length)}</button>}
                 <button className="btn btn-ghost btn-sm" disabled={!chosen.length} onClick={batchFile} title="CSV for P-touch Editor (PC) — link it to your QR + text template">⬇ P-touch file ({num(chosen.length)})</button>
               </span>
@@ -158,7 +161,7 @@ export default function Labels() {
           <details className="sec" style={{ marginTop: 10 }}>
             <summary>ℹ️ How to print</summary>
             <div className="sec-body" style={{ fontSize: 11.5 }}>
-              <p><b>🖨 Print to printer (PC or Android):</b> opens the print window with a 24 mm label page → choose the P-touch → Print. The browser remembers the printer. PC: the Brother P-touch driver must be installed. Android: install Brother&rsquo;s free <i>Brother Print Service Plugin</i> (Play Store) once, so the P-touch shows in the list. Tick several coolers and use <b>🖨 Print n</b> to print them in one go.</p>
+              <p><b>🖨 Print to printer (PC or Android):</b> opens the print window with a label page the size of the tape you picked (🏷 24 mm or 18 mm — the same tape must be in the printer) → choose the P-touch → Print. The label holds only the barcode: QR = the barcode number + the number in text, so the reps&rsquo; Magnum apps read it too. The browser remembers the printer. PC: the Brother P-touch driver must be installed. Android: install Brother&rsquo;s free <i>Brother Print Service Plugin</i> (Play Store) once, so the P-touch shows in the list. Tick several coolers and use <b>🖨 Print n</b> to print them in one go.</p>
               <p><b>📲 Brother app (iPhone, or if the print window doesn&rsquo;t show the P-touch):</b> Share → iPrint&amp;Label / Design&amp;Print → print. On a PC this downloads the image.</p>
               <p><b>A batch (PC):</b> tick the coolers (or none = everything shown) → ⬇ P-touch file → in P-touch Editor open your label template (a QR code linked to the <i>Barcode</i> column + the <i>Barcode</i> number in large text; optional <i>LocalCode</i> / <i>Model</i>) → File → Database → Connect → choose the file → print all. The list is in walking order: warehouse, area, bay.</p>
               <p><b>Confirm:</b> stick the label on, then scan it — here (Confirm box above) or with any normal scan. Only then does the cooler count as labelled.</p>
