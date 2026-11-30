@@ -492,3 +492,10 @@ Proven in COM UAT on 26 Nov (Wanda's files TEST4–TEST9): **Case Notification**
 - Pilot warehouse: Wanda decides Monday → then the per-warehouse switch on the COM files.
 - Production COM templates: compare headings with UAT on Monday, before the first production import.
 - Next script number: **068**.
+
+## 19. 2026-11-30 evening — 🤖 Android app brought across (branch `claude/android-app-v2`, no script)
+
+Wanda: Android users get the Android app, iPhone users the PWA (both allowed on Android; one per phone). Test phone: **Honor 600**; iPhone tests the PWA.
+- Copied from old `claude/android-app` (18 Nov, never merged, never built — no release existed): `/field-android` (Capacitor 8.6 shell, appId `za.co.smartpartners.coolercofield`, opens the live `<site>/field`, so Netlify deploys reach the phones), `.github/workflows/android-app.yml`, `src/lib/native.js`. App side: Install dialog → Android tab "⬇ Download the Android app" (`APK_URL` = release `field-android-latest`), FieldApp asks for notification permission inside the app. The 18 Nov "Have you left the store?" reminder (`claude/left-reminder`) is still NOT on main, so no reminder is scheduled yet.
+- Build: GitHub only runs workflow_dispatch from **main** → merge first, then Actions → "Android app (CoolerCo Field)" → Run workflow. Needs variable `FIELD_APP_URL` (`https://<UAT site>/field`) + secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` (`coolercofield`), `KEY_PASSWORD` (key from 18 Nov, with Wanda; if lost, make a new one now — nothing installed yet). Claude can't read or set Actions secrets/variables from here (proxy 403).
+- Next: Brother PT-P750W one-tap printing via Brother's Android print SDK (Wi-Fi), then the left-store reminder + background GPS.

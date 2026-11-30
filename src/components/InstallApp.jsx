@@ -24,6 +24,15 @@ const STEPS = {
     'Click **Install**. CoolerCo Field opens in its own window and gets a desktop / taskbar icon.',
   ] },
 }
+// Android app (built on GitHub from /field-android; same Field app inside + phone notifications, later one-tap P-touch printing)
+export const APK_URL = 'https://github.com/WNVissie/CoolerCo-Ops/releases/download/field-android-latest/CoolerCo-Field.apk'
+const APK_STEPS = [
+  'On the phone, open this page in **Chrome** and tap **⬇ Download the Android app**.',
+  'Open the downloaded **CoolerCo-Field.apk** (pull down the notifications → tap it, or Files → Downloads).',
+  'If asked, allow **Chrome** (or Files) to **install unknown apps** — Settings opens, switch it on, go back.',
+  'Samsung: if it is blocked, switch off **Settings → Security and privacy → Auto Blocker**, install, then switch it on again. Honor / Huawei: allow it under **Settings → Security → Install unknown apps**.',
+  'Tap **Install**, open **CoolerCo Field**, sign in once and **Allow** location, camera and notifications.',
+]
 const bold = t => t.split('**').map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p))
 
 export default function InstallApp({ onClose }) {
@@ -63,6 +72,16 @@ export default function InstallApp({ onClose }) {
           {Object.entries(STEPS).map(([k, v]) => <button key={k} className={`seg-btn${tab === k ? ' on' : ''}`} onClick={() => setTab(k)}>{v.icon} {v.label}</button>)}
         </div>
         <ol className="install-steps">{STEPS[tab].steps.map((s, i) => <li key={i}>{bold(s)}</li>)}</ol>
+        {tab === 'android' && (
+          <details className="sec" style={{ marginTop: 10 }} open>
+            <summary>🤖 Android app (company phones)</summary>
+            <div className="sec-body">
+              <div className="text3" style={{ fontSize: 11, marginBottom: 6 }}>The same Field app as a real Android app: reminders also reach a locked phone. Use either the app or the installed web app on a phone, not both.</div>
+              <a className="btn btn-primary btn-sm" href={APK_URL}>⬇ Download the Android app</a>
+              <ol className="install-steps">{APK_STEPS.map((s, i) => <li key={i}>{bold(s)}</li>)}</ol>
+            </div>
+          </details>
+        )}
 
         <details className="sec" style={{ marginTop: 10 }}>
           <summary>📤 Put it on someone else's phone</summary>

@@ -5,6 +5,7 @@ import Login from '../pages/Login'
 import { startAutoFlush, queueCount } from '../lib/offline'
 import { updateAvailable, updateNow, versionLabel } from '../lib/appUpdate'
 import { loadProfile, quoteOfTheDay } from './fieldProfile'
+import { isNative, askNotifications } from '../lib/native'
 import './field.css'
 
 // CoolerCo Field — installable app for warehouse teams and drivers (same SmartHub login).
@@ -60,6 +61,9 @@ export default function FieldApp() {
       window.removeEventListener('popstate', pop)
     }
   }, [])
+
+  // Android app: ask once for notification permission (phone reminders)
+  useEffect(() => { if (session && isNative()) askNotifications() }, [session])
 
   useEffect(() => {
     if (!session) return
