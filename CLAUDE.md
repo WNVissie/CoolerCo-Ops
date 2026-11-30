@@ -476,6 +476,8 @@ Proven in COM UAT on 26 Nov (Wanda's files TEST4–TEST9): **Case Notification**
 9. Workshop (optional): WPT → ＋ Add repair → Workshop upload (repairs, then SERVICE COMPLETE) → COM moves the cooler to Ready to Work.
 10. Then: section 9 tests, section 11 checks, section 10 demo prep for **Monday 30 Nov** (incl. Scenario 10: one app, Magnum + Tiger).
 
+**P-touch labels (Wanda 30 Nov 08:30) — branch `claude/ptouch-labels` (e752630, on top of `claude/back-buttons`; no script):** Brother P-touch, TZe **24 mm** (18 mm for testing). `src/lib/labels.js`: `TAPES` 24 → print 18 mm high (asset 58 mm, store 66 mm long) · 18 → 14 mm (asset 50, store 58); choice per device (`cc_tape`, `src/components/TapePicker.jsx`). **Asset label content unchanged** (Wanda: QR = barcode number only + the number in text — reps scan them with their Magnum apps; no 1D barcode). Third small line no longer cut off on 24 mm. **Store sticker** = the customer-portal QR (same link as the A5 "🖨 Print QR") as a P-touch sticker: "CoolerCo · Scan to report a fault, collection or new cooler" + store name (+ L-code on 24 mm) — Customers & portal links → link drawer → 🏷 Tape 24/18 · 🏷 P-touch sticker (print window) · 📲 (Brother app / download); A5 button renamed "🖨 Print QR (A5)". All 4 QR codes decoded OK (OpenCV). 18 mm store QR = 14 mm — test with a phone first.
+
 **Open / to confirm with Wanda**
 - Pilot warehouse: Wanda decides Monday → then the per-warehouse switch on the COM files.
 - Production COM templates: compare headings with UAT on Monday, before the first production import.
