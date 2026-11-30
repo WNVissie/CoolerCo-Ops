@@ -39,6 +39,7 @@ const NAV = [
     { to: '/scan/export',   icon: '⬆️', label: 'COM Touch sync', magnum: true },
     { to: '/scan/stocktake', icon: '📋', label: 'Stock take exceptions', magnum: true },
     { to: '/wms/labels',    icon: '🏷', label: 'Asset labels' },
+    { to: '/wms/bays',      icon: '🏭', label: 'Bay board (Demo / Tiger)' },
     { href: 'https://smartscanmagnum.netlify.app/', icon: '🔗', label: 'SmartScan (COM)', magnum: true },
     { to: '/wms/receiving', icon: '📥', label: 'Receiving' },
     { to: '/wms/transfers', icon: '🔄', label: 'Transfers' },

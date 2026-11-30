@@ -779,3 +779,21 @@ input.field-ctrl:focus, textarea.field-ctrl:focus { border-color: var(--accent);
 .stock-detail { margin-bottom: 12px; scroll-margin-top: 70px; }
 .stock-detail .stock-model:hover { filter: brightness(.97); }
 .wh-total small.wh-rtw { white-space: nowrap; margin-top: 2px; }
+
+/* 🏭 Bay board (script 066) */
+.bay-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.bay-col { background: var(--surface); border: 1px solid var(--border); border-top: 4px solid var(--border); border-radius: 10px; padding: 8px; min-height: 120px; }
+.bay-col.bay-receiving { border-top-color: #dc2626; } .bay-col.bay-repair { border-top-color: #ea580c; } .bay-col.bay-rtw { border-top-color: #16a34a; }
+.bay-col.bay-loading { border-top-color: #2563eb; } .bay-col.bay-truck { border-top-color: #7c3aed; } .bay-col.bay-branding { border-top-color: #ca8a04; } .bay-col.bay-scrap { border-top-color: #334155; }
+.bay-head { display: flex; justify-content: space-between; font-weight: 700; font-size: 12.5px; }
+.bay-hint { font-size: 10px; color: var(--text3); margin-bottom: 6px; }
+.bay-empty { color: var(--text3); text-align: center; padding: 10px 0; }
+.bay-tile { border: 1px solid var(--border); border-radius: 8px; padding: 5px 7px; margin-bottom: 5px; font-size: 11px; background: var(--surface2, #f8fafc); transition: box-shadow .4s; }
+.bay-tile .trunc { font-size: 10px; }
+.bay-tile.small { margin: 0; padding: 3px 6px; }
+.bay-tile.moved { box-shadow: 0 0 0 3px #fde047, 0 0 12px #facc15; animation: baypulse 1.2s ease-in-out 3; }
+@keyframes baypulse { 50% { box-shadow: 0 0 0 5px #fde047, 0 0 18px #facc15; } }
+.bay-stores { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.bay-store { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 11.5px; }
+.bay-tile { display: block; } .bay-tile > div { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bay-tile > .tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }

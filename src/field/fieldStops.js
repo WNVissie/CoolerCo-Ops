@@ -64,7 +64,16 @@ export async function lookupAsset(raw) {
       .or(F.map(f => `${f}.in.(${list})`).join(',')).limit(5)
     if (!error) {
       const rank = x => F.findIndex(f => keys.includes(String(x[f] || '')))
-      return { asset: (data || []).sort((x, y) => rank(x) - rank(y))[0] || null, source: 'live' }
+      const hit = (data || []).sort((x, y) => rank(x) - rank(y))[0]
+      if (hit) return { asset: hit, source: 'live' }
+      // Demo / Tiger coolers live in the CoolerCo register (script 041), not in COM's list
+      const { data: reg } = await supabase.from('coolerco_all_assets')
+        .select('client_code,asset_number,bar_code,serial_number,model,branding,condition,status,location_type,location_name')
+        .eq('source', 'CoolerCo').or(`asset_number.in.(${list}),serial_number.in.(${list})`).limit(1)
+      const r = reg?.[0]
+      return { asset: r ? { name: r.asset_number, bar_code: r.asset_number, local_code: r.serial_number, serial_number: r.serial_number,
+        product_variant: r.model, product_base: r.model, brand_hierarchy: r.branding, condition: r.condition, asset_status: r.status,
+        asset_location: r.location_type, assign_account: r.location_name, client_code: r.client_code } : null, source: 'live' }
     }
     if (!/fetch|network|timeout/i.test(error.message || '')) return { asset: null, error: error.message }
   }
