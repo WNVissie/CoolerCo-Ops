@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoolerCo case flows</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain working reference, like an engineering datasheet - exact, calm, no decoration
+   IDEA: a process sheet pinned in the warehouse office: one flow per case type, main path down, problems off to the right
+   PICTURE: the five flowcharts themselves, drawn as SVG, each box tagged with who does the step
+   COLOUR and TYPE: cobalt title strip, white sheet, pale cobalt zones; red only for what goes wrong, green for recovery; Space Grotesk + Inter
+   LAYOUT: title strip, rules + legend, section links, then one full-width band per flow */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#111522,#e8ebf5);--mute:light-dark(#4b5265,#9aa3ba);--zone:light-dark(#eef2ff,#121833);--card:light-dark(#ffffff,#141a2e);--line:light-dark(#8a93ab,#56607a);--bad:#d93025;--badf:light-dark(#fff1f0,#2b1414);--ok:#15803d;--okf:light-dark(#effaf2,#0f2418);--ntf:light-dark(#f6f7fb,#181e33);--cob:#1240e0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.5vw,48px) max(5vw,16px)}
+.strip{background:var(--cob);color:#fff;padding:22px max(5vw,16px) 20px}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(30px,4.4vw,46px)}h2{font-size:clamp(24px,3vw,32px)}
+.strip p{margin:10px 0 0;max-width:70ch;color:#dfe6ff}
+.rules{background:var(--zone);display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px 28px}
+.rules div{font-size:14.5px}.rules b{display:block;font-family:"Space Grotesk",Inter,sans-serif;font-size:15px;margin-bottom:2px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;padding-top:16px;padding-bottom:0;font-size:14px;color:var(--mute)}
+.lg{display:inline-flex;align-items:center;gap:7px}.lg i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.lg.k i{border:2px solid;width:14px;height:12px;background:none}
+nav.scroll{display:flex;gap:8px;padding:14px max(5vw,16px);border-bottom:1px solid var(--zone);position:sticky;top:0;background:var(--bg);z-index:2}
+nav a{flex:none;color:var(--cob);text-decoration:none;font-weight:600;font-size:14px;padding:10px 14px;border-radius:8px;background:var(--zone);min-height:44px;display:inline-flex;align-items:center}
+:root[data-theme=dark] nav a{color:#9db4ff}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) nav a{color:#9db4ff}}
+nav a:focus-visible{outline:3px solid var(--cob);outline-offset:2px}
+.flow+.flow{border-top:1px solid var(--zone)}
+.head{display:grid;gap:6px;max-width:80ch;margin-bottom:14px}.head p{margin:0;color:var(--mute)}
+figure{margin:0}figcaption{font-size:13.5px;color:var(--mute);margin-top:8px}
+.scroll{overflow-x:auto}
+svg{display:block;max-width:none;height:auto;font-family:Inter,system-ui,sans-serif}
+@media(min-width:1180px){svg{width:100%;max-width:1150px}}
+.bx{fill:var(--card);stroke:var(--line);stroke-width:1.2}.bx.bad{fill:var(--badf);stroke:var(--bad)}.bx.ok{fill:var(--okf);stroke:var(--ok)}.bx.nt{fill:var(--ntf);stroke:var(--line);stroke-dasharray:4 3}
+.ac{font-size:10.5px;font-weight:600}.tt{font-size:12.5px;font-weight:600;fill:var(--ink)}.st{font-size:11px;fill:var(--mute)}
+.ln{stroke:var(--line);stroke-width:1.6}.ln.neg{stroke:var(--bad)}.mk{fill:var(--line)}.mkr{fill:var(--bad)}
+.cd{font-size:11px;fill:var(--bad);font-weight:600}
+html{scroll-padding-top:80px}
+@media(max-width:600px){.legend{font-size:13px}}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style></head><body>
+<header class="strip"><h1>CoolerCo case flows</h1>
+<p>How each case type moves through the app, from the request to the cooler's final place. The main path runs down the left; every red arrow is something that can go wrong and what the app does next. Applies to self-managed clients (Demo, Tiger); for Magnum the same steps also go to COM as notification files.</p></header>
+<section class="band rules">
+<div><b>One open case per cooler</b>A second request on the same cooler is blocked; the customer asks about the open case instead.</div>
+<div><b>Not done = the cooler comes back</b>If a visit fails, the cooler that was loaded goes on 📥 Expected back and returns to ready to work only when that same cooler is scanned at receiving. The same applies to a cancel after the truck has left.</div>
+<div><b>Action Required</b>Every not-done visit lands on the 🧭 desk. Two ways out: reschedule (a new case linked to this one) or cancel.</div>
+<div><b>SLA classes (working hours, Mon–Fri 08–17)</b>A 8 · B 16 · C 24 · D 48 · E 72 (light / cosmetic repair). The clock starts when the case is logged.</div>
+<div><b>The office can always close</b>If the driver's or technician's phone is down, the office closes the case with ✅ Close case and a reason.</div>
+</section>
+<div class="band legend">@@LEGEND@@<span class="lg k"><i style="border-color:var(--bad)"></i>Problem</span><span class="lg k"><i style="border-color:var(--ok)"></i>Recovered</span><span class="lg k"><i style="border-color:var(--line);border-style:dashed"></i>Note or follow-up</span></div>
+<nav class="scroll" aria-label="Flows">@@NAV@@</nav>
+@@SECTIONS@@
+</body></html>
