@@ -3,6 +3,7 @@
 --    (before: the 066 trigger failed on the Outlet/Warehouse check -> no truck stage, no "expected back").
 -- 2. Receiving a cooler that the register has at a store (and no case brings back) asks first: reason 'at_store';
 --    the Bay board offers "Receive anyway" (p_confirm = true).
+-- 4. After a wrong cooler was scanned for an expected return, scanning the right cooler books the return (was: "Already in").
 -- 3. A pick is released when its case closes (job card / Field app path did not release it; office close did) - otherwise the
 --    cooler stays "Already picked for <old case>" after it comes back and can never be picked again. Old leftovers released too.
 -- Add-only on coolerco_ objects. Rollback: coolerco_066c_rollback.sql
@@ -25,7 +26,7 @@ begin
   v_was := a.status;
 
   select * into e from public.coolerco_expected_returns
-   where client_code = a.client_code and asset = a.asset_number and status = 'open' order by created_at limit 1;
+   where client_code = a.client_code and asset = a.asset_number and status in ('open', 'wrong_asset') order by created_at limit 1;  -- 066c: also after a wrong scan
   -- a loaded cooler that did not go out (064) keeps its own receive
   if found and coalesce(e.reason, '') <> 'collected' then
     return public.coolerco_expected_return_receive(p_code, v_wh, e.id, 'receiving') || jsonb_build_object('ok', true, 'kind', 'not_done_return');
