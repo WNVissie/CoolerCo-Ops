@@ -52,7 +52,8 @@ const Flag = ({ f }) => { const [i, l, c] = FLAG[f] || ['•', f, 'neutral']; re
 
 // 🟦 Magnum (COM stock, RouteIQ preparation) or 🟩 one button per self-managed client (CoolerCo register, script 057).
 // Users blocked from Magnum (Demo / Tiger) only get the 🟩 board.
-export default function Picking() {
+export default function Picking({ field = false }) {
+  // field = inside the CoolerCo Field app (phone): no staff top bar, the Field header has Back + title
   const access = useAccess()
   const scope = useClientScope()
   // one button per client, each picking from that client's own stock (Wanda 25 Nov: name each client, not "Other clients")
@@ -66,12 +67,13 @@ export default function Picking() {
       {access.magnum && <button className={`seg-btn${!client ? ' on' : ''}`} onClick={() => setMode('magnum')}>🟦 Magnum (COM)</button>}
       {others.map(c => <button key={c.code} className={`seg-btn${client === c.code ? ' on' : ''}`} onClick={() => setMode(c.code)}>🟩 {c.name}</button>)}
     </div>)
-  if (client) return <ClientPickingPage switcher={switcher} client={client} clientName={others.find(c => c.code === client)?.name} />
+  if (!scope.ready || !access.ready) return <div className="load-state"><span className="spinner" /> Loading…</div>
+  if (client) return <ClientPickingPage field={field} switcher={switcher} client={client} clientName={others.find(c => c.code === client)?.name} />
   if (!access.magnum) return null
-  return <MagnumPicking switcher={switcher} onOther={code => setMode(code || others[0]?.code || 'magnum')} />
+  return <MagnumPicking field={field} switcher={switcher} onOther={code => setMode(code || others[0]?.code || 'magnum')} />
 }
 
-function ClientPickingPage({ switcher, client, clientName }) {
+function ClientPickingPage({ field, switcher, client, clientName }) {
   const [wh, setWh] = useState(() => keep('cc_pick_wh', keep('cc_scan_wh', 'JHB')))
   const [day, setDay] = useState(today)
   useEffect(() => { put('cc_pick_wh', wh) }, [wh])
@@ -86,8 +88,8 @@ function ClientPickingPage({ switcher, client, clientName }) {
   </>
   return (
     <>
-      <Topbar title="Picking" sub={`${clientName || 'Client'} · coolers from CoolerCo's own stock register`} />
-      <div className="page-content">{switcher}<ClientPicking wh={wh} setWh={setWh} day={day} dayNav={dayNav} client={client} /></div>
+      {!field && <Topbar title="Picking" sub={`${clientName || 'Client'} · coolers from CoolerCo's own stock register`} />}
+      <div className={field ? 'f-pad' : 'page-content'}>{switcher}<ClientPicking wh={wh} setWh={setWh} day={day} dayNav={dayNav} client={client} /></div>
     </>
   )
 }
@@ -96,7 +98,7 @@ function ClientPickingPage({ switcher, client, clientName }) {
 // (Demo, Tiger …) use CoolerCo stock — a Magnum request logged in CoolerCo still picks from COM stock, so the client is looked up.
 const looksCoolerCo = n => /^CAS-\d{6}-/.test(n || '')
 
-function MagnumPicking({ switcher, onOther }) {
+function MagnumPicking({ field, switcher, onOther }) {
   const [wh, setWh] = useState(() => keep('cc_pick_wh', keep('cc_scan_wh', 'JHB')))
   const [day, setDay] = useState(today)
   const [data, setData] = useState(null) // { writes, lines }
@@ -190,10 +192,11 @@ function MagnumPicking({ switcher, onOther }) {
 
   return (
     <>
-      <Topbar title="Picking" sub="Suggested cooler per stop → scan to pick · wrong coolers are stopped"
-        actions={writes && <button className="btn btn-primary btn-sm" onClick={() => setScanOpen(o => !o)}>📷 Scan to pick</button>} />
-      <div className="page-content">
+      {!field && <Topbar title="Picking" sub="Suggested cooler per stop → scan to pick · wrong coolers are stopped"
+        actions={writes && <button className="btn btn-primary btn-sm" onClick={() => setScanOpen(o => !o)}>📷 Scan to pick</button>} />}
+      <div className={field ? 'f-pad' : 'page-content'}>
         {switcher}
+        {field && writes && <button className="btn btn-primary f-scan-big" onClick={() => setScanOpen(o => !o)}>📷 Scan a cooler to pick</button>}
         <div className="filters" style={{ flexWrap: 'wrap', gap: 8 }}>
           <select className="field-ctrl" style={{ width: 'auto' }} value={wh} onChange={e => setWh(e.target.value)} aria-label="Warehouse">
             {WAREHOUSES.map(w => <option key={w} value={w}>🏢 {WH_NAMES[w]}</option>)}

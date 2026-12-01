@@ -6,6 +6,7 @@ import { startAutoFlush, queueCount } from '../lib/offline'
 import { updateAvailable, updateNow, versionLabel } from '../lib/appUpdate'
 import { loadProfile, quoteOfTheDay } from './fieldProfile'
 import { isNative, askNotifications } from '../lib/native'
+import { useAccess } from '../lib/access'
 import './field.css'
 
 // CoolerCo Field — installable app for warehouse teams and drivers (same SmartHub login).
@@ -16,10 +17,11 @@ const FieldTrip = lazy(() => import('./FieldTrip'))
 const FieldCases = lazy(() => import('./FieldCases'))
 const FieldBoard = lazy(() => import('./FieldBoard'))
 const FieldAudit = lazy(() => import('./FieldAudit'))
+const Picking = lazy(() => import('../pages/Picking')) // 📦 warehouse picking on the phone (same board as the staff app)
 const TABS = [['home', '🏠', 'Home'], ['board', '⭐', 'My board'], ['trip', '🚚', 'My trip'], ['scan', '📷', 'Scan'], ['cases', '📋', 'Cases']]
-const TITLES = { audit: '🔍 Audit', board: '⭐ My board', trip: '🚚 My trip', scan: '📷 Scan', cases: '📋 Case status' }
+const TITLES = { pick: '📦 Picking', audit: '🔍 Audit', board: '⭐ My board', trip: '🚚 My trip', scan: '📷 Scan', cases: '📋 Case status' }
 
-const tabFromPath = () => (window.location.pathname.match(/^\/field\/(home|board|trip|scan|cases|audit)/) || [])[1]
+const tabFromPath = () => (window.location.pathname.match(/^\/field\/(home|board|trip|scan|cases|audit|pick)/) || [])[1]
 
 export default function FieldApp() {
   const [session, setSession] = useState(undefined)
@@ -107,6 +109,7 @@ export default function FieldApp() {
             {tab === 'trip' && <FieldTrip />}
             {tab === 'cases' && <FieldCases />}
             {tab === 'audit' && <FieldAudit />}
+            {tab === 'pick' && <Picking field />}
           </Suspense>
         </main>
         <nav className="f-tabs">
@@ -121,6 +124,7 @@ export default function FieldApp() {
 
 // Home: big tiles to each part of the app (the "main screen")
 function FieldHome({ go, waiting, user, newVersion }) {
+  const access = useAccess() // pick = warehouse / office roles (stock controller, supervisor …)
   const driver = (() => { try { return JSON.parse(localStorage.getItem('cc_field_driver')) } catch { return null } })()
   const [profile, setProfile] = useState(() => { try { return JSON.parse(localStorage.getItem('cc_field_profile')) } catch { return null } })
   useEffect(() => { loadProfile().then(p => p && setProfile(p)) }, [])
@@ -130,6 +134,7 @@ function FieldHome({ go, waiting, user, newVersion }) {
   // name from the field slot (the real person), else the account
   const name = (profile?.name || user?.user_metadata?.first_name || (user?.email || '').split('@')[0] || '').split(' ')[0]
   const tiles = [
+    ...(access.pick ? [['pick', '📦', 'Picking', 'Scan the cooler for each delivery / replacement on today\'s routes']] : []),
     ['board', '⭐', 'My board', 'Your progress this day, week and month · trip-sheet score'],
     ['trip', '🚚', 'My trip', profile?.slot ? "Your routes for today" : driver ? `${driver.display} · today's stops` : "Today's route, stops and case status"],
     ['scan', '📷', 'Scan assets', waiting ? `⏳ ${waiting} waiting to send` : 'QR or barcode · works without signal'],
@@ -151,7 +156,7 @@ function FieldHome({ go, waiting, user, newVersion }) {
         </button>
       ))}
       <div className="f-home-links">
-        <a className="btn btn-ghost btn-sm" href="/">🖥 Full CoolerCo-Ops</a>
+        {(access.pick || access.office) && <a className="btn btn-ghost btn-sm" href="/">🖥 Full CoolerCo-Ops</a>}
         <button className="btn btn-ghost btn-sm" onClick={() => { if (confirm('Sign out of CoolerCo Field?')) supabase.auth.signOut() }}>⎋ Sign out</button>
       </div>
       <div className="f-version">

@@ -797,3 +797,16 @@ input.field-ctrl:focus, textarea.field-ctrl:focus { border-color: var(--accent);
 .bay-store { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 11.5px; }
 .bay-tile { display: block; } .bay-tile > div { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bay-tile > .tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+
+/* 📱 iPhone installed app (status bar drawn over the page: black-translucent) and Android edge-to-edge:
+   keep the ☰ button, page header, panels' ✕ and banners below the clock / notch. 0 everywhere else. */
+.topbar-hamburger { top: calc(12px + env(safe-area-inset-top)); }
+.sidebar { padding-top: env(safe-area-inset-top); }
+.drawer-hd { padding-top: calc(15px + env(safe-area-inset-top)); }
+.drawer-body { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+.alarm-banner { top: calc(10px + env(safe-area-inset-top)); }
+@media (max-width: 768px) {
+  .topbar { padding-top: calc(8px + env(safe-area-inset-top)); }
+  .drawer { max-width: 100vw; width: 100vw; }
+  .drawer-close { font-size: 22px; padding: 6px 10px; min-width: 44px; min-height: 44px; }
+}

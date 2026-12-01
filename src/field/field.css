@@ -194,3 +194,22 @@
 .audit-counter b { font-size: 34px; line-height: 1; color: var(--accent); }
 .audit-counter b.ok { color: var(--green); }
 .audit-counter small { color: var(--text2); }
+
+/* 📦 Picking on the phone (Field app + staff app on a phone): one big scan button, stops as cards */
+.f-scan-big { display: block; width: 100%; padding: 14px; font-size: 15px; margin: 6px 0 10px; border-radius: 10px; }
+@media (max-width: 640px) {
+  .pick-tbl thead { display: none; }
+  .pick-tbl, .pick-tbl tbody, .pick-tbl tr, .pick-tbl td { display: block; width: 100%; }
+  .pick-tbl tr { padding: 10px 2px; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 28px 1fr; gap: 2px 8px; }
+  .pick-tbl td { border: none !important; padding: 2px 0 !important; }
+  .pick-tbl td:first-child { grid-row: span 4; font-weight: 700; font-size: 15px; color: var(--text2); }
+  .pick-tbl td:last-child { display: flex; gap: 6px; margin-top: 4px; }
+  .pick-tbl td:last-child .btn { flex: 1; padding: 10px; font-size: 13px; }
+  .pick-tbl .trunc { max-width: none !important; }
+}
+/* compact count cards inside the Field app */
+.f-pad .stats-row { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.f-pad .stat-card { padding: 8px 9px; }
+.f-pad .stat-card .stat-value { font-size: 20px; }
+.f-pad .stat-card .stat-sub { display: none; }
+.f-pad .stat-card .stat-label { font-size: 10.5px; }

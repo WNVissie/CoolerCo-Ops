@@ -29,6 +29,8 @@ export default function ClientPicking({ wh, setWh, day, dayNav, client }) {
   const [tick, setTick] = useState(0)
   const [choose, setChoose] = useState(null)
   const [show, setShow] = useState('all')
+  const [cam, setCam] = useState(false)
+  const [scanBusy, setScanBusy] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -46,6 +48,34 @@ export default function ClientPicking({ wh, setWh, day, dayNav, client }) {
     const { data: r, error } = await supabase.rpc('coolerco_client_pick_undo', { p_case: l.case_number, p_reason: 'Undone on picking board' })
     if (error || r?.error) return setMsg({ t: error?.message || ERR[r.error] || r.error, bad: true })
     setMsg({ t: `↩ ${r.asset} back to Ready to Work.` }); setTick(n => n + 1)
+  }
+
+  // 📷 Scan a cooler to pick (phone): the scan finds its own stop — the first open stop whose requested model matches.
+  // The server refuses wrong coolers (not ready, other warehouse, picked elsewhere) before anything is written.
+  async function scanPick(raw, how = 'camera') {
+    const code = (codeCandidates(raw)[0] || raw || '').trim()
+    if (!code) return
+    const open = (lines || []).filter(l => !l.picked_asset)
+    if (!open.length) { buzz(true); return setMsg({ t: 'Every stop of this day already has a cooler.', bad: true }) }
+    setScanBusy(true); setMsg(null)
+    let otherModel = null
+    try {
+      for (const l of open) {
+        const { data: r, error } = await supabase.rpc('coolerco_client_pick_select', { p_case: l.case_number, p_asset: code, p_route: l.route_id, p_how: how, p_reason: null })
+        if (error) { buzz(true); return setMsg({ t: error.message, bad: true }) }
+        if (r?.ok) {
+          buzz(false)
+          if (how === 'camera') supabase.rpc('coolerco_register_label_set', { p_client: l.client_code, p_asset: r.asset }).then(() => {}, () => {})
+          setMsg({ t: `📦 ${r.asset} picked for stop ${l.stop_sequence ?? ''} · ${l.point_of_sale} (${l.route_number}).` }); setTick(n => n + 1); return
+        }
+        if (r?.error === 'other_model') { otherModel ||= { ...r, line: l }; continue }
+        if (['asset_not_found', 'case_not_open', 'no_pick_needed', 'not_found'].includes(r?.error)) continue // another client's / closed stop
+        buzz(true); return setMsg({ t: `${r.asset ? r.asset + ': ' : code + ': '}${ERR[r.error] || r.error}${r.status ? ` (${r.status})` : ''}`, bad: true })
+      }
+      buzz(true)
+      if (otherModel) return setMsg({ t: `${otherModel.asset} is a ${otherModel.model || 'different model'} — no stop asks for this model. Tap 📦 Pick on the stop to use it with a reason.`, bad: true })
+      setMsg({ t: `${code}: ${ERR.asset_not_found}`, bad: true })
+    } finally { setScanBusy(false) }
   }
 
   const all = lines || []
@@ -69,6 +99,8 @@ export default function ClientPicking({ wh, setWh, day, dayNav, client }) {
         </select>
         {dayNav}
       </div>
+      {lines && all.some(l => !l.picked_asset) && (
+        <button className="btn btn-primary f-scan-big" disabled={scanBusy} onClick={() => setCam(true)}>{scanBusy ? '⏳ Picking…' : '📷 Scan a cooler to pick'}</button>)}
       {err && <div className="form-msg error">{err}</div>}
       {msg && <div className={`form-msg ${msg.bad ? 'error' : 'success'}`}>{msg.t}</div>}
       <div className="stats-row">
@@ -135,6 +167,7 @@ export default function ClientPicking({ wh, setWh, day, dayNav, client }) {
           <p><b>↩ Undo</b> puts the cooler back to Ready to Work and clears it from the case. Everything is logged with who and when.</p>
         </div>
       </details>
+      {cam && <CameraScan onClose={() => setCam(false)} onResult={t => { setCam(false); scanPick(t, 'camera') }} />}
       <PickDrawer line={choose} onClose={() => setChoose(null)} onDone={t => { setChoose(null); setMsg({ t }); setTick(n => n + 1) }} />
     </>
   )
