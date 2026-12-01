@@ -9,7 +9,7 @@ import { DELAY_TYPES, ROUTE_DELAY_REASONS, POS_DELAY_REASONS, POS_ISSUES, record
 const fmtTime = t => (t ? new Date(t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }) : '')
 const isToday = d => d === new Date().toLocaleDateString('en-CA')
 
-export function RouteWarehouse({ route, driver, events, onSaved, where = 'top' }) {
+export function RouteWarehouse({ route, driver, events, onSaved, where = 'top', notLoaded = 0 }) {
   const [busy, setBusy] = useState(false)
   const left = events.find(e => e.event_type === 'left_warehouse')
   const back = events.find(e => e.event_type === 'returned_warehouse')
@@ -27,6 +27,7 @@ export function RouteWarehouse({ route, driver, events, onSaved, where = 'top' }
             {left.note && <small className="text3" style={{ display: 'block', ...(away ? { color: '#b45309', fontWeight: 600 } : {}) }}>{away ? '⚠️ ' : ''}{left.note.replace(/^Started from (warehouse|current location) · /, '').replace(' · NOT FROM WH', ' · not from WH')}</small>}</div>
           : !choose ? <button className="btn btn-primary" disabled={busy || closed} onClick={() => setChoose(true)}>🚚 Start trip · leaving now</button>
           : <div className="f-card" style={{ margin: 0 }}>
+              {notLoaded > 0 && <div className="form-msg warn" style={{ marginBottom: 8 }}>⚠️ <b>{notLoaded} cooler{notLoaded > 1 ? 's' : ''} not scanned onto the truck yet.</b> Scan them in <b>🚚 Load truck</b> above, or start anyway — your supervisor will see it.</div>}
               <b>Where are you starting from?</b>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
                 <button className="btn btn-primary" disabled={busy} onClick={() => start('warehouse')}>{busy ? '…' : '🏭 From Warehouse'}</button>

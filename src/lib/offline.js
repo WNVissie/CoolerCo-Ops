@@ -47,6 +47,7 @@ export const dbScanType = t => SCAN_TYPE_DB[t] || t
 const QUEUE_TABLE = {
   stop_event: 'coolerco_field_stop_events', job_card: 'coolerco_field_job_cards',      // 031
   route_event: 'coolerco_field_route_events', pos_report: 'coolerco_field_pos_reports', // 033
+  load_scan: 'coolerco_field_load_scans',                                                // 069 Load truck
 }
 
 let flushing = false

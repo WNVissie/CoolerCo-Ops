@@ -9,6 +9,7 @@ import StopAssets from './StopAssets'
 import { loadProfile, has034 } from './fieldProfile'
 import { CrewRequests } from './FieldCrew'
 import { RouteWarehouse, RouteDelay, StopExtras } from './FieldRouteParts'
+import LoadTruck, { loadItems, useRouteLoads, loadedMap } from './FieldLoad'
 import { routeEvents033Ready, serverRouteEvents, pendingRouteRows } from './fieldStops'
 
 // My trip — read view of the routing app's route for this driver (planned + finalised in the routing app).
@@ -127,6 +128,9 @@ export default function FieldTrip() {
   const byPos = useMemo(() => Object.fromEntries((trip?.contacts || []).map(c => [c.pos_local_code, c])), [trip])
   const byPrep = useMemo(() => Object.fromEntries((trip?.prep || []).map(p => [p.case_number, p])), [trip])
   const fstate = useMemo(() => mergeState(trip?.fs, pending), [trip, pending])
+  // 🚚 Load truck (069): what is scanned onto each route's truck
+  const routeIds = useMemo(() => (trip?.routes || []).map(r => r.id), [trip])
+  const loads = useRouteLoads(routeIds)
   const rEvents = useMemo(() => { const ids = new Set((trip?.re?.events || []).map(e => e.id)); return [...(trip?.re?.events || []), ...pendRoute.events.filter(e => !ids.has(e.id))] }, [trip, pendRoute])
   const rReports = useMemo(() => { const ids = new Set((trip?.re?.reports || []).map(e => e.id)); return [...(trip?.re?.reports || []), ...pendRoute.reports.filter(e => !ids.has(e.id))] }, [trip, pendRoute])
   // after something is sent, re-read the server state quietly (keeps the saved copy current too)
@@ -275,7 +279,15 @@ export default function FieldTrip() {
             </div>
             {/^TEST-/.test(r.route_number || '') && <div className="f-testroute">🧪 <b>Test route</b> — made on the TEST system only. Real routes come from RouteIQ.</div>}
             <div className="f-progress"><div style={{ width: `${rs.length ? (rDone / rs.length) * 100 : 0}%` }} /></div>
-            {v033 && <RouteWarehouse route={r} driver={driver} events={rEvents.filter(e => e.route_id === r.id)} onSaved={refreshPending} />}
+            {(() => {
+              const items = loadItems(r, stops, byPrep), lm = loadedMap(loads.rows)
+              const started = rEvents.some(e => e.route_id === r.id && e.event_type === 'left_warehouse')
+              const notLoaded = items.filter(i => i.picked && !lm[i.case_number]).length
+              return <>
+                <LoadTruck route={r} items={items} loads={loads} driver={driver} started={started} />
+                {v033 && <RouteWarehouse route={r} driver={driver} events={rEvents.filter(e => e.route_id === r.id)} onSaved={refreshPending} notLoaded={loads.missing ? 0 : notLoaded} />}
+              </>
+            })()}
             {v033 && <RouteDelay route={r} driver={driver} events={rEvents.filter(e => e.route_id === r.id)} onSaved={refreshPending} />}
             <div className="f-stat"><div><b>{rs.length}</b><small>stops</small></div><div><b>{rDone}</b><small>done</small></div><div><b>{rs.filter(isOpenStop).length}</b><small>to go</small></div></div>
           </div>

@@ -1,0 +1,131 @@
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import CameraScan, { codeCandidates } from '../components/CameraScan'
+import { supabase } from '../lib/supabase'
+import { queueAdd, queueAll, flushQueue, kvGet, kvSet } from '../lib/offline'
+import { getGps } from '../lib/photos'
+
+// 🚚 Load truck (script 069, Wanda 1 Dec 2026): before Start trip the driver scans every picked cooler onto the truck.
+//  · The list = the coolers picked for this route's deliveries / replacements (RouteIQ preparation for Magnum,
+//    CoolerCo picks for Tiger / Demo) — the same cooler shown on each stop.
+//  · A scan is checked on the phone (works without signal): right cooler → ✅ ticked; any other cooler → ⛔ buzz, "do not load".
+//  · Each scan is queued (coolerco_field_load_scans, id made on the phone) and checked again on the server, which writes the
+//    load movement, moves a register cooler to the 🚚 truck bay, and ticks RouteIQ's "Packed" for Magnum on TEST/UAT.
+//  · Start trip warns when coolers are still not scanned — it never blocks.
+const LOAD_TYPES = ['Deliver an Asset', 'Replacement of Asset']
+const up = v => String(v || '').trim().toUpperCase()
+const buzz = bad => { try { navigator.vibrate?.(bad ? [150, 80, 150, 80, 250] : 70) } catch { /* none */ } }
+const cleanBase = b => String(b || '').replace(/^\s*[\w-]+\s*-\s*/, '')
+const fmtTime = t => (t ? new Date(t).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }) : '')
+
+// coolers to load on one route: one per delivery / replacement stop
+export function loadItems(route, stops, byPrep) {
+  return stops.filter(s => s.route_id === route.id && LOAD_TYPES.includes(s.case_type)).map(s => {
+    const p = byPrep[s.case_number]
+    const codes = [p?.selected_bar_code, p?.selected_asset_name, p?.selected_local_code].filter(Boolean).map(up)
+    return { stop: s, case_number: s.case_number, code: p?.selected_bar_code || p?.selected_asset_name || null, name: p?.selected_asset_name,
+             base: p?.selected_product_base, condition: p?.selected_condition, codes, picked: codes.length > 0 }
+  })
+}
+
+// what is loaded: last good scan per case (server, saved copy for no signal) + scans still waiting on this phone
+export function useRouteLoads(routeIds) {
+  const key = 'loads:' + routeIds.join(',')
+  const [server, setServer] = useState([])
+  const [pending, setPending] = useState([])
+  const [missing, setMissing] = useState(false)
+  const readPending = useCallback(() => queueAll().then(q => setPending(q.filter(x => x.type === 'load_scan' && routeIds.includes(x.row.route_id)).map(x => ({ ...x.row, pending: true })))), [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  const readServer = useCallback(async () => {
+    if (!routeIds.length) return
+    if (!navigator.onLine) { const s = await kvGet(key); if (s) setServer(s); return }
+    const { data, error } = await supabase.rpc('coolerco_route_loads', { p_routes: routeIds })
+    if (error) { if (/does not exist|Could not find/i.test(error.message)) setMissing(true); const s = await kvGet(key); if (s) setServer(s); return }
+    setServer(data || []); kvSet(key, data || [])
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { readServer(); readPending() }, [readServer, readPending])
+  useEffect(() => {
+    const h = () => { readPending(); setTimeout(readServer, 1500) } // after a send, re-read the server copy
+    window.addEventListener('cc-queue', h)
+    return () => window.removeEventListener('cc-queue', h)
+  }, [readPending, readServer])
+  const rows = useMemo(() => { const ids = new Set(server.map(r => r.id)); return [...server, ...pending.filter(r => !ids.has(r.id))] }, [server, pending])
+  return { rows, missing, refresh: () => { readPending(); readServer() } }
+}
+
+export function loadedMap(rows) {
+  const m = {}
+  for (const r of rows) if (r.result !== 'wrong' && r.case_number) m[r.case_number] = r
+  return m
+}
+
+export default function LoadTruck({ route, items, loads, driver, started }) {
+  const loaded = loadedMap(loads.rows)
+  const wrong = loads.rows.filter(r => r.result === 'wrong' && r.route_id === route.id)
+  const picked = items.filter(i => i.picked)
+  const done = picked.filter(i => loaded[i.case_number]).length
+  const all = picked.length > 0 && done === picked.length
+  const [cam, setCam] = useState(false)
+  const [last, setLast] = useState(null) // { ok, text }
+  const gps = useRef(null)
+  const [open, setOpen] = useState(!started && !all)
+  useEffect(() => { if (all) setOpen(false) }, [all])
+  if (!items.length || loads.missing) return null
+
+  async function save(scanned, item, how) {
+    const row = {
+      id: crypto.randomUUID(), route_id: route.id, case_number: item?.case_number || null, stop_id: item?.stop.id || null,
+      scanned_code: scanned, how, scanned_at: new Date().toISOString(), driver_username: driver?.username || null,
+      latitude: gps.current?.lat ?? null, longitude: gps.current?.lng ?? null, accuracy_m: gps.current?.acc ?? null,
+      result: item ? 'ok' : 'wrong', reason: item ? null : 'not_picked_for_route',
+    }
+    await queueAdd({ type: 'load_scan', row }); flushQueue(); loads.refresh()
+  }
+  function onScan(raw, how = 'camera') {
+    const keys = [...codeCandidates(raw), raw].map(up).filter(Boolean)
+    const item = picked.find(i => i.codes.some(c => keys.includes(c)))
+    const code = item ? (item.code || keys[0]) : (keys[0] || raw)
+    if (item && loaded[item.case_number]) { buzz(false); setLast({ ok: true, text: `✅ ${code} is already loaded (stop ${item.stop.stop_sequence ?? ''}).` }); return }
+    if (!item) {
+      buzz(true); setLast({ ok: false, text: `⛔ ${code} is not picked for this route — do not load it.` })
+      save(code, null, how); return
+    }
+    buzz(false)
+    const left = picked.filter(i => !loaded[i.case_number] && i.case_number !== item.case_number).length
+    setLast({ ok: true, text: `✅ ${code} loaded · stop ${item.stop.stop_sequence ?? ''} · ${item.stop.point_of_sale || ''}${left ? ` · ${left} to go` : ' · all loaded 🎉'}` })
+    save(code, item, how)
+  }
+  const startCam = () => { setLast(null); setCam(true); getGps(4000).then(g => { gps.current = g }).catch(() => {}) }
+
+  return (
+    <details className={`f-fold f-load${all ? ' done' : ''}`} open={open} onToggle={e => setOpen(e.target.open)}>
+      <summary>🚚 Load truck · <b>{done}/{picked.length}</b> loaded{items.length > picked.length ? ` · ${items.length - picked.length} not picked` : ''}{all ? ' ✅' : ''}</summary>
+      {picked.length > 0 && !all && <button className="btn btn-primary f-scan-big" onClick={startCam}>📷 Scan coolers onto the truck</button>}
+      {last && <div className={`form-msg ${last.ok ? 'ok' : 'err'}`}>{last.text}</div>}
+      <div className="f-load-list">
+        {items.map(i => {
+          const l = loaded[i.case_number]
+          return (
+            <div key={i.case_number} className={`f-load-row${l ? ' ok' : !i.picked ? ' warn' : ''}`}>
+              <span className="f-load-tick">{l ? '✅' : i.picked ? '⬜' : '⚠️'}</span>
+              <div className="f-grow">
+                <b className="mono">{i.code || 'Not picked yet'}</b>
+                <small>Stop {i.stop.stop_sequence ?? '—'} · {i.stop.point_of_sale}{i.base ? ` · ${cleanBase(i.base)}` : ''}</small>
+                {l && <small className="text3">Loaded {fmtTime(l.scanned_at)}{l.pending ? ' · ⏳ waiting to send' : ''}</small>}
+                {!i.picked && <small className="f-asset-warn">The warehouse has not picked a cooler for this stop yet.</small>}
+              </div>
+              {i.picked && !l && <button className="btn btn-ghost btn-sm" title="Type the number if the label will not scan"
+                onClick={() => { const t = window.prompt('Type the cooler number on the label'); if (t) onScan(t, 'typed') }}>⌨</button>}
+            </div>)
+        })}
+      </div>
+      {wrong.length > 0 && <small className="text3" style={{ display: 'block', marginTop: 6 }}>⛔ Wrong coolers scanned: {wrong.map(w => w.scanned_code).join(', ')} — not loaded.</small>}
+      <small className="text3" style={{ display: 'block', marginTop: 6 }}>Scan each cooler as it goes onto the truck. Works without signal — scans are sent later.</small>
+      {cam && (
+        <CameraScan continuous onClose={() => setCam(false)} onResult={t => onScan(t, 'camera')}>
+          <div style={{ fontSize: 15, fontWeight: 700 }}>🚚 {done}/{picked.length} loaded</div>
+          {last ? <div style={{ color: last.ok ? '#16a34a' : '#dc2626', fontWeight: 600, marginTop: 4 }}>{last.text}</div>
+            : <div className="text3" style={{ marginTop: 4 }}>Point the camera at the cooler's barcode.</div>}
+          {all && <button className="btn btn-primary" style={{ marginTop: 8, width: '100%' }} onClick={() => setCam(false)}>✅ All loaded — close</button>}
+        </CameraScan>)}
+    </details>
+  )
+}
