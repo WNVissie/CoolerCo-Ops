@@ -74,7 +74,7 @@ export default function BayBoard() {
     <>
       <Topbar title="Bay board" sub="Where every cooler is right now · Demo / Tiger and other clients CoolerCo runs" actions={
         <button className="btn btn-ghost btn-sm" onClick={() => setTick(t => t + 1)}>↻ Refresh</button>} />
-      <div className="page">
+      <div className="page-content">
         {err && <div className="form-msg error">{err}</div>}
         <div className="filters" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <select className="field-ctrl" style={{ width: 'auto' }} value={client} onChange={e => { setClient(e.target.value); last.current = {} }} aria-label="Client">
