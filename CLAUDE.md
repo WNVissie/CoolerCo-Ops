@@ -513,3 +513,18 @@ Wanda: Android users get the Android app, iPhone users the PWA (both allowed on 
 - **070 `coolerco_070_TEST_com_uat_test_day.sql`** (+ `coolerco_070_rollback_TEST.sql`; refuses production): `coolerco_uat_assets` (the UAT coolers) + view `coolerco_pick_assets` (assets_live + UAT, `is_uat`); Magnum picking (`coolerco_pick_lines / _candidates / _problems / _scan`, patched in place, backups '070') uses ONLY UAT coolers for `UAT-CAS-…` cases and ONLY assets_live for every other case; a cooler picked for an open CoolerCo case now counts as reserved. 16 COM UAT cases (4 deliver, 4 replacement (160309 model not in UAT stock), 3 removal, 2 repair at store, 2 workshop, 1 decal) as `UAT-CAS-…` with warehouse JHB / RTMA Gauteng → Test routes next to Demo cases, same truck DEMOGTD1 (dmd001). COM UAT users: DEMOGTD1 → RTMAPED1, DEMOGTT1 → RTMAPEWS1, JHB workshop → RTMAPEWS1 (only where empty). UAT coolers have no barcode: type / scan the AST number.
 - Tested on TEST in roll-back blocks: candidates for a UAT delivery = UAT coolers only; real Magnum delivery = 0 UAT coolers; pick + typed scan pick → RouteIQ prep row; unknown code → not_found.
 - Next script number: **071** (out-of-stock scenarios A + B).
+
+## 22. 2026-12-02 — app review, role homes, WMS "under construction" (branch `claude/role-homes`, no script)
+
+- Review doc (one way of working for all clients): https://claude.ai/artifact/T1HXC4yn14fpFGCor8wgSc. Decisions are in the project doc "START HERE - CoolerCo handover (2 Dec 2026)" section 8b.
+- **Role home** (`src/components/RoleHome.jsx`, top of the Dashboard): tiles with live counts per role. `access.js` now also gives `home` (admin / supervisor / warehouse / client / field), `roles`, `warehouses`, `clients`, `sysAdmin`.
+  - admin = no access rows (RTMA office), or system_admin / administrator / manager / supplier with no client and no warehouse. Sees all warehouses.
+  - supervisor = supervisor / manager / administrator tied to a warehouse.
+  - warehouse = stock_controller / warehouse_assistant.
+  - client = client / viewer / contractor_admin.
+  - field = driver / technician (one big "Open the Field app" tile; the KPI dashboard is hidden).
+  - The admin can preview every role's home (chips; the numbers stay the admin's own). The old quick links under the dashboard were removed.
+- **WMS Receiving / Transfers / Stocktake / Dispatch** = "🚧 under construction" pages (`src/pages/wms/UnderConstruction.jsx`). Each says what the page will do and what to use meanwhile. The old forms wrote to `coolerco_wms_*` tables that were never created. Planned: Dispatch merges into Transfers.
+- Checked rendered at 1280 / 390 px with mocked data (admin, supervisor, client; a WMS page): no errors, no sideways scroll.
+- **Data scoping (review finding):** a warehouse row (e.g. JHB) sees Magnum nationally (the Magnum guard is per table, not per warehouse). COM cases are not filtered to the supervisor's own warehouse in the database, only on screen.
+- Next script number: **071**.

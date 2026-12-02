@@ -4,6 +4,7 @@ import Topbar from '../components/Topbar'
 import { supabase } from '../lib/supabase'
 import { fmt, num, OPEN_REASONS, statusColor, CASE_TYPE_ICON } from '../lib/helpers'
 import { useAccess } from '../lib/access'
+import RoleHome from '../components/RoleHome'
 
 function KPI({ label, value, sub, color = '' }) {
   return (
@@ -80,7 +81,8 @@ export default function Dashboard() {
     <>
       <Topbar title="Dashboard" sub={`Live overview · ${new Date().toLocaleDateString('en-ZA', { day: '2-digit', month: 'short', year: 'numeric' })}`} />
       <div className="page-content">
-        {loading ? (
+        {access.ready && <RoleHome access={access} />}
+        {access.ready && access.home === 'field' ? null : loading ? (
           <div className="load-state"><span className="spinner" /> Loading data…</div>
         ) : (
           <>
@@ -164,29 +166,7 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* Quick Links */}
-            <div className="mt-16" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
-              {[
-                { to: '/cases', icon: '📂', label: 'Cases', sub: `${num(kpi.openCases)} open` },
-                { to: '/assets', icon: '🏭', label: 'Assets', sub: 'Find any asset' },
-                { to: '/stock', icon: '🧊', label: 'Asset Stock', sub: 'By bay' },
-                { to: '/picking', icon: '📦', label: 'Picking', sub: `${num(kpi.pickPending)} pending` },
-                { to: '/scan', icon: '📷', label: 'Scan', sub: 'Log a touch' },
-                { to: '/wms/receiving', icon: '📥', label: 'Receiving', sub: 'WMS' },
-                { to: '/portal-access', icon: '👤', label: 'Customers', sub: 'Stores & portal links' },
-              ].map(l => (
-                <Link key={l.to} to={l.to} style={{ textDecoration: 'none' }}>
-                  <div className="card" style={{ padding: '14px', cursor: 'pointer', transition: 'border-color .15s' }}
-                    onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent)'}
-                    onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
-                  >
-                    <div style={{ fontSize: 22, marginBottom: 6 }}>{l.icon}</div>
-                    <div style={{ fontWeight: 600, fontSize: 12.5 }}>{l.label}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>{l.sub}</div>
-                  </div>
-                </Link>
-              ))}
-            </div>
+            {/* Quick links: replaced by the role home at the top (RoleHome) */}
           </>
         )}
       </div>
