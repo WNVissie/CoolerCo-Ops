@@ -8,6 +8,7 @@ export default function ComUsers({ onMissing }) {
   const [d, setD] = useState(null)
   const [msg, setMsg] = useState(null)
   const [open, setOpen] = useState({ wh: true, slots: false, users: false })
+  const [q, setQ] = useState('')
   const load = useCallback(() => {
     supabase.rpc('coolerco_com_users').then(({ data, error }) => {
       if (error) { if (/Could not find|does not exist/i.test(error.message)) onMissing?.(); else setMsg({ t: 'err', s: error.message }) } else setD(data)
@@ -20,7 +21,15 @@ export default function ComUsers({ onMissing }) {
     load()
   }
   if (!d) return <div className="card">{msg ? <div className={`form-msg ${msg.t}`}>{msg.s}</div> : <span className="spinner" />}</div>
-  const Sec = p => <Section {...p} open={open} setOpen={setOpen} />
+  // 🔎 one search over all three lists: warehouse, slot (person / RouteIQ name / COM user), office user (e-mail / COM user)
+  const term = q.trim().toLowerCase()
+  const hit = (...xs) => !term || xs.some(x => String(x ?? '').toLowerCase().includes(term))
+  const whs = d.warehouses.filter(w => hit(w.code, w.name, w.logistics, w.workshop, w.office))
+  const slots = d.slots.filter(s => hit(s.warehouse, s.type, s.slot_no, s.person, s.routeiq, s.com_portal_user))
+  const users = d.users.filter(u => hit(u.email, u.roles, u.warehouses, u.com_portal_user))
+  const isOpen = term ? { wh: whs.length > 0, slots: slots.length > 0, users: users.length > 0 } : open
+  const Sec = p => <Section {...p} open={isOpen} setOpen={term ? () => {} : setOpen} />
+  const n = (shown, all) => term ? `${shown} of ${all}` : String(all)
   return (
     <div className="card">
       {msg && <div className={`form-msg ${msg.t}`}>{msg.s}</div>}
@@ -28,25 +37,31 @@ export default function ComUsers({ onMissing }) {
         <label><input type="checkbox" checked={!!d.auto_wpt} onChange={e => confirm(`${e.target.checked ? 'Switch ON' : 'Switch OFF'}: route finalised → WITHIN PROPOSED TIME (Magnum)?`) && set('auto_wpt', null, String(e.target.checked), 'auto WPT')} /> 🗺 Route finalised → WITHIN PROPOSED TIME (Magnum only{' · on TEST only test routes'})</label>
         <label><input type="checkbox" checked={!!d.send_routing} onChange={e => confirm(`${e.target.checked ? 'Send' : 'Stop sending'} Portal User Router To / Routed On to COM?\n(Switch off once Magnum approves the CoolerCo Field app for the drivers. WPT, Asset Delivered and ASSET PICKED are still sent.)`) && set('send_routing', 'MAGNUM', String(e.target.checked), 'routing switch')} /> 🚚 Send routing to COM (Magnum)</label>
       </div>
-      <Sec k="wh" title={`🏭 Warehouse defaults (${d.warehouses.length})`}>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '8px 0' }}>
+        <input className="field-ctrl" style={{ width: 280, maxWidth: '100%' }} value={q} onChange={e => setQ(e.target.value)}
+          placeholder="🔎 Search COM user, name, slot or warehouse (e.g. RTMAPE, Thabo, JHB)" />
+        {q && <button className="btn btn-ghost btn-sm" onClick={() => setQ('')}>✕ Clear</button>}
+        {term && !whs.length && !slots.length && !users.length && <span className="text3" style={{ fontSize: 11 }}>Nothing matches “{q}”.</span>}
+      </div>
+      <Sec k="wh" title={`🏭 Warehouse defaults (${n(whs.length, d.warehouses.length)})`}>
         <div className="table-wrap"><table className="tbl"><thead><tr><th>Warehouse</th><th>Logistics (WPT, picking)</th><th>Workshop (Repair at Workshop, Decal)</th><th>Office / fallback</th></tr></thead><tbody>
-          {d.warehouses.map(w => <tr key={w.code}><td><b>{w.code}</b> <span className="text3">{w.name}</span></td>
+          {whs.map(w => <tr key={w.code}><td><b>{w.code}</b> <span className="text3">{w.name}</span></td>
             <td><Cell v={w.logistics} ph={w.office} onSave={v => set('wh_logistics', w.code, v, `${w.code} logistics user`)} /></td>
             <td><Cell v={w.workshop} ph={w.office} onSave={v => set('wh_workshop', w.code, v, `${w.code} workshop user`)} /></td>
             <td><Cell v={w.office} onSave={v => set('wh_office', w.code, v, `${w.code} office user`)} /></td></tr>)}
         </tbody></table></div>
       </Sec>
-      <Sec k="slots" title={`👷 Drivers & technicians (${d.slots.length} slots)`}>
+      <Sec k="slots" title={`👷 Drivers & technicians (${n(slots.length, d.slots.length)} slots)`}>
         <div className="text3" style={{ fontSize: 11 }}>Empty = the RouteIQ name is used (they are the same COM portal users today).</div>
         <div className="table-wrap"><table className="tbl"><thead><tr><th>Slot</th><th>Person</th><th>RouteIQ</th><th>COM portal user</th></tr></thead><tbody>
-          {d.slots.map(s => <tr key={s.id} style={{ opacity: s.active ? 1 : 0.5 }}><td>{s.warehouse} · {s.type} {s.slot_no}</td><td>{s.person || '—'}{s.has_login ? ' 🔑' : ''}</td>
+          {slots.map(s => <tr key={s.id} style={{ opacity: s.active ? 1 : 0.5 }}><td>{s.warehouse} · {s.type} {s.slot_no}</td><td>{s.person || '—'}{s.has_login ? ' 🔑' : ''}</td>
             <td className="mono">{s.routeiq}</td><td><Cell v={s.com_portal_user} ph={s.routeiq} onSave={v => set('slot', s.id, v, `${s.routeiq || 'slot'} COM user`)} /></td></tr>)}
         </tbody></table></div>
       </Sec>
-      <Sec k="users" title={`🧑‍💼 Office users (${d.users.length})`}>
+      <Sec k="users" title={`🧑‍💼 Office users (${n(users.length, d.users.length)})`}>
         <div className="text3" style={{ fontSize: 11 }}>Used when an office user closes a case or picks. Empty = the warehouse default.</div>
         <div className="table-wrap"><table className="tbl"><thead><tr><th>User</th><th>Roles · warehouse</th><th>COM portal user</th></tr></thead><tbody>
-          {d.users.map(u => <tr key={u.user_id}><td>{u.email}</td><td style={{ fontSize: 11 }}>{u.roles}{u.warehouses ? ` · ${u.warehouses}` : ''}</td>
+          {users.map(u => <tr key={u.user_id}><td>{u.email}</td><td style={{ fontSize: 11 }}>{u.roles}{u.warehouses ? ` · ${u.warehouses}` : ''}</td>
             <td><Cell v={u.com_portal_user} onSave={v => set('user', u.user_id, v, `${u.email} COM user`)} /></td></tr>)}
         </tbody></table></div>
       </Sec>
