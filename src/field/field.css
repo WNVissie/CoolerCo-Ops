@@ -1,6 +1,8 @@
 /* CoolerCo Field — phone-first shell (uses the app's colour tokens from index.css) */
-.f-root { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }
-.f-head { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: #1A2340; color: #fff; }
+/* One fixed screen: header on top, menu at the bottom, only .f-main scrolls (no position:fixed menu -
+   the iPhone home-screen app misplaces fixed bars after the keyboard / camera and stops scrolling) */
+.f-root { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
+.f-head { position: relative; flex-shrink: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; background: #1A2340; color: #fff; }
 .f-logo { font-size: 16px; font-weight: 700; color: #fff; white-space: nowrap; }
 .f-logo span { color: #00AEEF; }
 .f-logo small { font-size: 11px; font-weight: 600; opacity: .6; margin-left: 4px; text-transform: uppercase; letter-spacing: .08em; }
@@ -10,10 +12,10 @@
 .f-hint { display: flex; gap: 8px; align-items: center; padding: 8px 14px; font-size: 12.5px; background: #E6F7FD; color: #0B4A66; }
 .f-hint button { margin-left: auto; background: none; border: 0; font-size: 15px; color: inherit; }
 .f-share { display: inline-block; border: 1.5px solid currentColor; border-radius: 4px; padding: 0 4px; font-size: 11px; }
-.f-main { flex: 1; padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+.f-main { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 16px; }
 .f-main .page-content { padding: 12px; overflow: visible; }
 .f-main .two-col { grid-template-columns: 1fr; }
-.f-tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; display: flex; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -2px 10px rgba(0,0,0,.06); }
+.f-tabs { position: relative; flex-shrink: 0; z-index: 20; display: flex; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -2px 10px rgba(0,0,0,.06); }
 .f-tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 0 7px; background: none; border: 0; color: var(--text3); font: inherit; cursor: pointer; }
 .f-tabs button span { font-size: 21px; line-height: 1.1; filter: grayscale(1); opacity: .7; }
 .f-tabs button small { font-size: 11px; font-weight: 600; }

@@ -101,7 +101,7 @@ export default function FieldApp() {
             <button onClick={() => { localStorage.setItem('cc_ios_hint_done', '1'); setIosHint(false) }}>✕</button>
           </div>
         )}
-        <main className="f-main">
+        <main className="f-main" key={tab}>
           <Suspense fallback={<div className="load-state"><span className="spinner" /> Loading…</div>}>
             {tab === 'home' && <FieldHome go={go} waiting={waiting} user={session.user} newVersion={newVersion} />}
             {tab === 'scan' && <Scan field />}

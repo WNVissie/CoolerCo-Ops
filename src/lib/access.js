@@ -7,6 +7,11 @@ import { supabase } from './supabase'
 //   pick    = may pick coolers (office roles + stock controller / warehouse assistant, script 057)
 // Older databases without these functions → everything stays visible (same as before).
 let cache = null
+// Forget who-may-do-what when someone signs in or out (Field app: switching from a driver login to a
+// supervisor login must not keep the driver's menu until the app reloads).
+supabase.auth.onAuthStateChange(event => {
+  if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') cache = null
+})
 async function loadAccess() {
   if (cache) return cache
   const [blk, off, mine, pick] = await Promise.all([
