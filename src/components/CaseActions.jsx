@@ -43,8 +43,13 @@ export default function CaseActions({ caseNumber, onChanged }) {
   const load = () => supabase.rpc('coolerco_case_actions', { p_case: caseNumber })
     .then(({ data, error }) => setA(error || !data || data.error ? null : data))
 
+  // Tiger / Demo cases: 058 options · COM (Magnum) cases + COM UAT copies: 072 options (close = COM notification queued)
   const loadOpts = () => supabase.rpc('coolerco_case_close_options', { p_case: caseNumber })
-    .then(({ data, error }) => setOpts(error || !data || data.error ? null : data))
+    .then(async ({ data, error }) => {
+      if (!error && data && !data.error) return setOpts(data)
+      const r = await supabase.rpc('coolerco_com_close_options', { p_case: caseNumber })
+      setOpts(r.error || !r.data || r.data.error ? null : r.data)
+    })
   useEffect(() => { setA(null); setOpts(null); setCancelOpen(false); setCloseOpen(false); setMsg(null); if (caseNumber) { load(); loadOpts() } }, [caseNumber])
   useEffect(() => {
     if (decide !== 'reject' || rejReasons.length) return
@@ -134,7 +139,7 @@ export default function CaseActions({ caseNumber, onChanged }) {
         <div className="text3" style={{ fontSize: 10.5 }}>📋 <b>{a.case_number}</b> is copied. In the COM portal, paste it in the <b>Case Number</b> filter box (Ctrl+V, or long-press on a phone) and press Enter.</div>
       )}
       {a.source === 'COM' && a.is_open && (
-        <div className="text3" style={{ fontSize: 10.5 }}>COM cases are cancelled in COM (CoolerCo never changes COM). Open it, cancel there — the next COM upload shows it here.</div>
+        <div className="text3" style={{ fontSize: 10.5 }}>COM cases are cancelled in COM (CoolerCo never changes COM). Open it, cancel there — the next COM upload shows it here.{opts?.com && opts.can_close ? ' ✅ Close case puts the COM notification on the COM upload queue.' : ''}</div>
       )}
       {opts?.status === 'Action Required' && <CaseDesk caseNumber={a.case_number} onDone={t => { setMsg({ t }); load(); loadOpts(); onChanged?.() }} />}
       {closeOpen && opts && <CaseOfficeClose opts={opts} onCancel={() => setCloseOpen(false)}
