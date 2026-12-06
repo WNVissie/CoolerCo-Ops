@@ -44,8 +44,15 @@ export default function ComUsers({ onMissing }) {
         {term && !whs.length && !slots.length && !users.length && <span className="text3" style={{ fontSize: 11 }}>Nothing matches “{q}”.</span>}
       </div>
       <Sec k="wh" title={`🏭 Warehouse defaults (${n(whs.length, d.warehouses.length)})`}>
-        <div className="table-wrap"><table className="tbl"><thead><tr><th>Warehouse</th><th>Logistics (WPT, picking)</th><th>Workshop (Repair at Workshop, Decal)</th><th>Office / fallback</th></tr></thead><tbody>
+        {d.has_wh_switch && <div className="text3" style={{ fontSize: 11, margin: '2px 0 6px' }}>📤 COM uploads: only warehouses switched ON queue COM lines (WPT, closures, repairs). Switched OFF = that warehouse keeps working in COM as today; Tiger and other clients are not affected.</div>}
+        <div className="table-wrap"><table className="tbl"><thead><tr><th>Warehouse</th>{d.has_wh_switch && <th>📤 COM uploads</th>}<th>Logistics (WPT, picking)</th><th>Workshop (Repair at Workshop, Decal)</th><th>Office / fallback</th></tr></thead><tbody>
           {whs.map(w => <tr key={w.code}><td><b>{w.code}</b> <span className="text3">{w.name}</span></td>
+            {d.has_wh_switch && <td><label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 12 }}>
+              <input type="checkbox" checked={!!w.uploads_on} onChange={e => confirm(e.target.checked
+                ? `Switch ON COM uploads for ${w.code} (${w.name || ''})?\n\nFrom now on routes, picks, field closures and repairs in this warehouse queue lines for the COM files.`
+                : `Switch OFF COM uploads for ${w.code} (${w.name || ''})?\n\nNew COM lines for this warehouse are no longer queued. Lines already queued stay on the upload list.`)
+                && set('wh_uploads', w.code, String(e.target.checked), `${w.code} COM uploads ${e.target.checked ? 'ON' : 'OFF'}`)} />
+              <span className={`tag ${w.uploads_on ? 'tag-green' : 'tag-neutral'}`}>{w.uploads_on ? 'ON' : 'OFF'}</span></label></td>}
             <td><Cell v={w.logistics} ph={w.office} onSave={v => set('wh_logistics', w.code, v, `${w.code} logistics user`)} /></td>
             <td><Cell v={w.workshop} ph={w.office} onSave={v => set('wh_workshop', w.code, v, `${w.code} workshop user`)} /></td>
             <td><Cell v={w.office} onSave={v => set('wh_office', w.code, v, `${w.code} office user`)} /></td></tr>)}
