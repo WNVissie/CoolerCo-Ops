@@ -91,7 +91,7 @@ export default function FieldTrip() {
         const posCodes = [...new Set(stops.map(s => s.pos_local_code).filter(Boolean))]
         // parallel: live COM status, store contacts, warehouse prep
         const CASE_COLS = 'case_number,status_reason,sla_status,end_date,service_closure_date,motive,requested_product_base,asset_delivered,asset_removed,asset_repaired'
-        const ownCases = caseNos.filter(n => /^CAS-/.test(n)) // CoolerCo case numbers (Demo / Tiger / portal)
+        const ownCases = caseNos.filter(n => /^(UAT-)?CAS-/.test(n)) // CoolerCo case numbers (Demo / Tiger / portal, and COM UAT test copies UAT-CAS-...)
         const [c, k, p, cc, cp] = await Promise.all([
           caseNos.length ? supabase.from('cases').select(CASE_COLS).in('case_number', caseNos) : { data: [] },
           posCodes.length ? supabase.from('routing_pos_contacts').select('pos_local_code,customer_contact_name,mobile_phone,business_phone,customer_whatsapp').in('pos_local_code', posCodes) : { data: [] },
