@@ -107,6 +107,9 @@ function MagnumPicking({ field, switcher, onOther }) {
   const [show, setShow] = useState('all') // all | no_selection | problems | upgrade_new | to_pick
   const [tick, setTick] = useState(0)
   const [choose, setChoose] = useState(null) // line → candidates drawer
+  // Routes open / closed (Wanda 7 Dec): remembered on this device
+  const [closed, setClosed] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('cc_pick_closed') || '[]')) } catch { return new Set() } })
+  const saveClosed = n => { setClosed(n); try { localStorage.setItem('cc_pick_closed', JSON.stringify([...n].slice(-200))) } catch { /* private mode */ } }
   const [scanOpen, setScanOpen] = useState(false)
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -235,13 +238,18 @@ function MagnumPicking({ field, switcher, onOther }) {
         {data && !lines.length && <div className="empty-state"><div className="empty-ico">📦</div><div>No delivery or replacement stops on {dayLabel(day)} for {WH_NAMES[wh]}.</div><div className="text3" style={{ fontSize: 11 }}>Routes are made in the routing app.</div></div>}
         {data && lines.length > 0 && !shown.length && <div className="empty-state"><div className="empty-ico">✅</div><div>Nothing in this filter.</div></div>}
 
+        {routes.length > 1 && <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', marginBottom: 6 }}>
+          <button className="btn btn-ghost btn-sm" onClick={() => saveClosed(new Set([...closed].filter(id => !routes.some(x => x.r.route_id === id))))}>⊕ Expand all</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => saveClosed(new Set([...closed, ...routes.map(x => x.r.route_id)]))}>⊖ Collapse all</button>
+        </div>}
         {routes.map(({ r, lines: ls }) => {
           const p = ls.filter(l => l.picked).length, s = ls.filter(l => l.selected_asset).length
           return (
-            <details key={r.route_id} className="card wh-card" style={{ marginBottom: 10 }} open>
+            <details key={r.route_id} className="card wh-card" style={{ marginBottom: 10 }} open={!closed.has(r.route_id)}
+              onToggle={e => { const isOpen = e.currentTarget.open; if (isOpen === !closed.has(r.route_id)) return; const n = new Set(closed); isOpen ? n.delete(r.route_id) : n.add(r.route_id); saveClosed(n) }}>
               <summary className="wh-card-hd">
                 <div style={{ minWidth: 0 }}>
-                  <div className="card-title">🚚 {r.route_number}{r.is_ncd ? <span className="tag tag-purple" style={{ marginLeft: 6 }}>NCD</span> : null}</div>
+                  <div className="card-title"><span className="text3" style={{ fontSize: 11, marginRight: 4 }}>{closed.has(r.route_id) ? '▸' : '▾'}</span>🚚 {r.route_number}{r.is_ncd ? <span className="tag tag-purple" style={{ marginLeft: 6 }}>NCD</span> : null}</div>
                   <div className="text3" style={{ fontSize: 10.5 }}>{r.driver || 'No driver yet'} · {r.route_status}</div>
                 </div>
                 <div className="prep-pills">
@@ -268,7 +276,11 @@ function MagnumPicking({ field, switcher, onOther }) {
                       </td>
                       <td style={{ fontSize: 11 }}>
                         {l.selected_asset ? <>
-                          <div className="mono"><b>{l.selected_bar_code}</b> <span className="text3">{l.selected_local_code}</span></div>
+                          <div className="pick-codes">
+                            <div><span className="text3">Barcode</span> <b className="mono">{l.selected_bar_code || '—'}</b></div>
+                            <div><span className="text3">Local code</span> <b className="mono">{l.selected_local_code || '—'}</b></div>
+                            {l.selected_asset && l.selected_asset !== l.selected_bar_code && <div className="text3 mono" style={{ fontSize: 10 }}>{l.selected_asset}</div>}
+                          </div>
                           <div className="text3 trunc" style={{ maxWidth: 190, fontSize: 10.5 }}>{l.selected_variant || l.selected_base}</div>
                           <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 2 }}>
                             {l.selected_condition && <span className={`tag tag-${condColor(l.selected_condition)}`}>{l.selected_condition}</span>}
@@ -437,7 +449,7 @@ function Candidates({ line, onClose, onDone, onChanged }) {
         ) : list.map((c, i) => (
           <div key={c.asset} className="pick-cand">
             <div style={{ minWidth: 0 }}>
-              <div className="mono"><b>{c.bar_code}</b> <span className="text3">{c.local_code}</span>{i === 0 && !c.upgrade_new && c.same_condition ? <span className="tag tag-green" style={{ marginLeft: 6 }}>Best match</span> : null}</div>
+              <div className="pick-codes"><span className="text3">Barcode</span> <b className="mono">{c.bar_code || '—'}</b> <span className="text3" style={{ marginLeft: 6 }}>Local code</span> <b className="mono">{c.local_code || '—'}</b>{i === 0 && !c.upgrade_new && c.same_condition ? <span className="tag tag-green" style={{ marginLeft: 6 }}>Best match</span> : null}</div>
               <div className="text3 trunc" style={{ fontSize: 10.5 }}>{c.product_variant || c.product_base}{c.area ? ` · 📍 ${c.area}` : ''}</div>
               <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 2 }}>
                 <span className={`tag tag-${condColor(c.condition)}`}>{c.condition}</span>
