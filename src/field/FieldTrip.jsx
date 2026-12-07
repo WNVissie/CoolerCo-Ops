@@ -96,7 +96,7 @@ export default function FieldTrip() {
           caseNos.length ? supabase.from('cases').select(CASE_COLS).in('case_number', caseNos) : { data: [] },
           posCodes.length ? supabase.from('routing_pos_contacts').select('pos_local_code,customer_contact_name,mobile_phone,business_phone,customer_whatsapp').in('pos_local_code', posCodes) : { data: [] },
           supabase.rpc('coolerco_picking_queue', { p_from: date, p_warehouse: routes[0].warehouse_group }),
-          ownCases.length ? supabase.from('coolerco_all_cases').select(CASE_COLS).in('case_number', ownCases) : { data: [] },
+          ownCases.length ? supabase.from('coolerco_all_cases').select(CASE_COLS + ',client_code').in('case_number', ownCases) : { data: [] },
           supabase.rpc('coolerco_client_picks_for_routes', { p_routes: routes.map(r => r.id) }), // script 057; missing → error, ignored
         ])
         const seen = new Set((c.data || []).map(x => x.case_number))

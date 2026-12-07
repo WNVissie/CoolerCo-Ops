@@ -30,7 +30,11 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
   const [result, setResult] = useState(mode === 'not_completed' ? '' : 'service_completed')
   const [notes, setNotes] = useState('')
   const [repairWork, setRepairWork] = useState('')
-  const [spares, setSpares] = useState([])
+  const [spares, setSpares] = useState([]) // { id, code, name, qty } - id/code from the SmartSpares list, or typed name
+  const [fault, setFault] = useState('')
+  const [repairSel, setRepairSel] = useState([]) // chosen repair codes
+  const [jobCodes, setJobCodes] = useState([])  // script 081: fault + repair codes for this client
+  const [spareList, setSpareList] = useState([]) // SmartSpares spare_items
   const [codes, setCodes] = useState(() => Object.fromEntries(planned.map(a => [a.role, a.code || a.name || ''])))
   // Wanda 7 Dec: a scan / typed code is CHECKED against the planned cooler; it never replaces the planned cooler by itself.
   //   scan[role]  = last code scanned or typed (shown green or red)
@@ -52,6 +56,12 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
 
   useEffect(() => {
     jobCard032Ready().then(setV032)
+    if (isRepair) {
+      cachedQuery('job_codes', () => supabase.from('coolerco_job_codes').select('client_code,kind,code,name,com_repair_name,sort_order').eq('active', true).order('sort_order'))
+        .then(setJobCodes)
+      cachedQuery('spare_items', () => supabase.from('spare_items').select('id,item_code,description,unit_of_measure').eq('is_active', true).order('description'))
+        .then(setSpareList)
+    }
     cachedQuery('base_family', () => supabase.from('coolerco_product_base_family').select('product_base,family_id'))
       .then(rows => setFamilies(Object.fromEntries(rows.map(r => [r.product_base, r.family_id]))))
   }, [])
@@ -113,25 +123,39 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
     setPhotos(p => [...p, ...out.filter(Boolean)].slice(0, 3)); e.target.value = ''
   }
 
+  // codes for this case's client (COM cases = MAGNUM); empty list = old free-text screen (no script 081 yet)
+  const client = kase?.client_code || 'MAGNUM'
+  const faults = jobCodes.filter(c => c.client_code === client && c.kind === 'fault')
+  const repairCodes = jobCodes.filter(c => c.client_code === client && c.kind === 'repair')
+  const hasCodes = repairCodes.length > 0
+  const chosenRepairs = repairSel.map(code => repairCodes.find(c => c.code === code)).filter(Boolean)
+
   const save = async () => {
     setErr(null)
     if (!result) return setErr('Choose the service result.')
     if (!ok && !notes.trim()) return setErr('Add a note: why could the work not be done?')
     if (ok && pDel && !delivered) return setErr('Scan or type the asset you delivered.')
-    if (ok && isRepair && !repairWork.trim()) return setErr('Describe the repair work done.')
+    if (ok && isRepair && hasCodes && !chosenRepairs.length) return setErr('Choose at least one repair done.')
+    if (ok && isRepair && !hasCodes && !repairWork.trim()) return setErr('Describe the repair work done.')
     if (ok && photos.length < 2) return setErr('Successful service needs two photos.')
     if (ok && !sig && !noSign.trim()) return setErr('Get the customer to sign, or type why they would not sign.')
     setBusy(true)
     try {
       const rs = SERVICE_RESULTS.find(r => r.code === result)
       const reasonCode = ok ? null : v032 ? rs.reason : (rs.old || rs.reason)
-      const sp = spares.filter(x => x.name.trim()).map(x => ({ name: x.name.trim(), qty: Number(x.qty) || 1 }))
+      const sp = spares.filter(x => x.name.trim()).map(x => ({ ...(x.id ? { spare_item_id: x.id, item_code: x.code } : {}), name: x.name.trim(), qty: Number(x.qty) || 1 }))
+      const f = faults.find(x => x.code === fault)
+      const repairText = [chosenRepairs.map(r => r.name).join('; '), repairWork.trim()].filter(Boolean).join(' - ')
+      const codeCols = isRepair && hasCodes ? {
+        fault_code: f?.code || null, fault_name: f?.name || null,
+        repairs: chosenRepairs.map(r => ({ code: r.code, name: r.name, com_repair_name: r.com_repair_name || null })),
+      } : {}
       const extra = v032
-        ? { service_result: result, repair_details: repairWork.trim() || null, spares: sp, customer_name: name.trim() || null, signature_refusal_reason: sig ? null : noSign.trim() || null }
+        ? { service_result: result, repair_details: repairText || null, spares: sp, customer_name: name.trim() || null, signature_refusal_reason: sig ? null : noSign.trim() || null, ...codeCols }
         : {}
       // without script 032: keep everything readable in the work-done text
       const workText = v032 ? notes.trim()
-        : [notes.trim(), repairWork.trim() && `Repair: ${repairWork.trim()}`, sp.length && `Spares: ${sp.map(x => `${x.qty}× ${x.name}`).join(', ')}`, !sig && noSign.trim() && `Did not sign: ${noSign.trim()}`].filter(Boolean).join(' · ')
+        : [notes.trim(), f && `Fault: ${f.name}`, repairText && `Repair: ${repairText}`, sp.length && `Spares: ${sp.map(x => `${x.qty}× ${x.name}`).join(', ')}`, !sig && noSign.trim() && `Did not sign: ${noSign.trim()}`].filter(Boolean).join(' · ')
       await saveJobCard(stop, driver, {
         outcome: ok ? 'completed' : 'not_completed', reason_code: reasonCode, work_done: workText || null,
         received_by_name: name.trim() || null, received_by_phone: phone.trim() || null, received_by_other: other,
@@ -222,11 +246,36 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
         {isRepair && ok && (
           <>
             <div className="field-lbl" style={{ marginTop: 10 }}>Detailed repair work *</div>
-            <textarea className="field-ctrl" rows={3} value={repairWork} onChange={e => setRepairWork(e.target.value)} placeholder="What was repaired / replaced" />
+            {hasCodes && (
+              <>
+                <div className="field-lbl" style={{ marginTop: 4 }}>Fault found</div>
+                <select className="field-ctrl" value={fault} onChange={e => setFault(e.target.value)}>
+                  <option value="">— choose the fault —</option>
+                  {faults.map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+                <div className="field-lbl" style={{ marginTop: 10 }}>Repairs done</div>
+                {chosenRepairs.map(r => (
+                  <div key={r.code} className="f-row" style={{ gap: 6, marginBottom: 6, alignItems: 'center' }}>
+                    <span className="f-grow" style={{ fontSize: 13 }}>🔧 {r.name}{!r.com_repair_name && <span className="text3" style={{ fontSize: 11 }}> · not linked to COM yet</span>}</span>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setRepairSel(s => s.filter(c => c !== r.code))}>✕</button>
+                  </div>
+                ))}
+                <select className="field-ctrl" value="" onChange={e => e.target.value && setRepairSel(s => s.includes(e.target.value) ? s : [...s, e.target.value])}>
+                  <option value="">＋ Add a repair…</option>
+                  {repairCodes.filter(c => !repairSel.includes(c.code)).map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
+                </select>
+              </>
+            )}
+            <textarea className="field-ctrl" style={{ marginTop: hasCodes ? 8 : 0 }} rows={hasCodes ? 2 : 3} value={repairWork} onChange={e => setRepairWork(e.target.value)} placeholder={hasCodes ? 'Extra repair notes (optional)' : 'What was repaired / replaced'} />
             <div className="field-lbl" style={{ marginTop: 10 }}>Spares used</div>
             {spares.map((x, i) => (
               <div key={i} className="f-row" style={{ gap: 6, marginBottom: 6 }}>
-                <input className="field-ctrl f-grow" placeholder="Spare part" value={x.name} onChange={e => setSpares(s => s.map((y, j) => j === i ? { ...y, name: e.target.value } : y))} />
+                {spareList.length
+                  ? <select className="field-ctrl f-grow" value={x.id || ''} onChange={e => { const it = spareList.find(y => y.id === e.target.value); setSpares(s => s.map((y, j) => j === i ? { ...y, id: it?.id || null, code: it?.item_code || null, name: it?.description || '' } : y)) }}>
+                      <option value="">— choose a spare —</option>
+                      {spareList.map(it => <option key={it.id} value={it.id}>{it.description}{it.unit_of_measure ? ` (${it.unit_of_measure})` : ''}</option>)}
+                    </select>
+                  : <input className="field-ctrl f-grow" placeholder="Spare part" value={x.name} onChange={e => setSpares(s => s.map((y, j) => j === i ? { ...y, name: e.target.value } : y))} />}
                 <input className="field-ctrl" style={{ width: 64 }} inputMode="numeric" value={x.qty} onChange={e => setSpares(s => s.map((y, j) => j === i ? { ...y, qty: e.target.value } : y))} />
                 <button className="btn btn-ghost btn-sm" onClick={() => setSpares(s => s.filter((_, j) => j !== i))}>✕</button>
               </div>
