@@ -32,8 +32,20 @@ export default function TestRoutes() {
   }, [date, wh])
   const loadCands = useCallback(() => {
     setCands(null)
-    supabase.rpc('coolerco_test_route_candidates', { p_warehouse: wh, p_search: search || null, p_source: source })
-      .then(({ data, error }) => error ? (setMsg({ t: 'err', s: friendly(error) }), setCands([])) : setCands(data || []))
+    // COM UAT test cases (UAT-CAS-..., client MAGNUM) live in coolerco_cases, so the database lists them as CoolerCo.
+    // They are Magnum / COM cases: show them under COM, never under CoolerCo / Tiger (Wanda 7 Dec).
+    const ask = s => supabase.rpc('coolerco_test_route_candidates', { p_warehouse: wh, p_search: search || null, p_source: s })
+    const isMagnum = c => c.source === 'COM' || c.client_code === 'MAGNUM'
+    const want = source === 'com' ? ['com', 'coolerco'] : [source]
+    Promise.all(want.map(ask)).then(res => {
+      const bad = res.find(r => r.error)
+      if (bad) { setMsg({ t: 'err', s: friendly(bad.error) }); setCands([]); return }
+      let rows = res.flatMap(r => r.data || [])
+      if (source === 'com') rows = rows.filter(isMagnum)
+      if (source === 'coolerco') rows = rows.filter(c => !isMagnum(c))
+      const seen = new Set()
+      setCands(rows.filter(c => !seen.has(c.case_number) && seen.add(c.case_number)).map(c => isMagnum(c) && c.source !== 'COM' ? { ...c, source: 'COM' } : c))
+    })
   }, [wh, search, source])
   useEffect(() => { loadRoutes() }, [loadRoutes])
   useEffect(() => { const t = setTimeout(loadCands, 300); return () => clearTimeout(t) }, [loadCands])
