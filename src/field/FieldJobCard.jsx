@@ -23,8 +23,8 @@ const where = a => (a?.asset_location === 'Location' ? 'At a store' : (a?.assign
 // kept for older callers
 export const findAsset = async code => (await lookupAsset(code)).asset
 
-export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, onDone, onCancel }) {
-  const planned = plannedAssets(stop, prep, kase)
+export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, assets, onDone, onCancel }) {
+  const planned = plannedAssets(stop, prep, kase, assets || {})
   const isRepair = /repair|decal/i.test(stop.case_type || '')
   const results = SERVICE_RESULTS.filter(r => !r.repairOnly || isRepair)
   const [result, setResult] = useState(mode === 'not_completed' ? '' : 'service_completed')

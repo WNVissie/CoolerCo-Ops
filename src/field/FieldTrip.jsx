@@ -111,11 +111,23 @@ export default function FieldTrip() {
             picked: true, rtw: true, packed: false, client_pick: true })
         }
       }
+      // Barcode + SAP no of every cooler on the trip (drivers match those, not the long AST number) - Wanda 7 Dec
+      let assets = []
+      try {
+        const names = [...new Set([...(prep || []).map(x => x.selected_asset_name), ...(cases || []).flatMap(x => [x.asset_delivered, x.asset_removed, x.asset_repaired])].filter(Boolean))]
+        if (names.length) {
+          const [al, ra] = await Promise.all([
+            supabase.from('assets_live').select('name,bar_code,sap_number,local_code,serial_number,product_base').in('name', names),
+            supabase.from('coolerco_all_assets').select('asset_number,serial_number,model').in('asset_number', names),
+          ])
+          assets = [...(al.data || []), ...((ra.error ? [] : ra.data) || []).map(x => ({ name: x.asset_number, bar_code: x.asset_number, serial_number: x.serial_number, product_base: x.model }))]
+        }
+      } catch { /* optional */ }
       let fs = []
       if (stops.length && localStorage.getItem('cc_field_031') === '1') { try { fs = await serverStatus(stops.map(s => s.id)) } catch { /* 031 missing / no rights */ } }
       let re = { events: [], reports: [] }
       if (routes?.length && localStorage.getItem('cc_field_033') === '1') { try { re = await serverRouteEvents(routes.map(r => r.id)) } catch { /* 033 missing */ } }
-      const t = { routes: routes || [], stops, cases, contacts, prep, fs, re, at: Date.now() }
+      const t = { routes: routes || [], stops, cases, contacts, prep, assets, fs, re, at: Date.now() }
       setTrip(t); kvSet(key, t) // keep for offline
     } catch (e) {
       const saved = await kvGet(key)
@@ -127,6 +139,7 @@ export default function FieldTrip() {
   const byCase = useMemo(() => Object.fromEntries((trip?.cases || []).map(c => [c.case_number, c])), [trip])
   const byPos = useMemo(() => Object.fromEntries((trip?.contacts || []).map(c => [c.pos_local_code, c])), [trip])
   const byPrep = useMemo(() => Object.fromEntries((trip?.prep || []).map(p => [p.case_number, p])), [trip])
+  const byAsset = useMemo(() => Object.fromEntries((trip?.assets || []).map(a => [a.name, a])), [trip])
   const fstate = useMemo(() => mergeState(trip?.fs, pending), [trip, pending])
   // 🚚 Load truck (069): what is scanned onto each route's truck
   const routeIds = useMemo(() => (trip?.routes || []).map(r => r.id), [trip])
@@ -207,7 +220,7 @@ export default function FieldTrip() {
             {c?.sla_status && <span className="tag tag-neutral">{c.sla_status}</span>}
             {s.asset_count > 0 && <span className="tag tag-neutral">❄️ {s.asset_count}</span>}
           </div>
-          <StopAssets stop={s} prep={p} kase={c} />
+          <StopAssets stop={s} prep={p} kase={c} assets={byAsset} />
           {isOpen && (
             <>
               <div className="f-kv">
@@ -318,7 +331,7 @@ export default function FieldTrip() {
       )}
       {card && (() => {
         const s = card.stop, p = byPrep[s.case_number], c = byCase[s.case_number]
-        return <FieldJobCard stop={s} driver={driver} mode={card.mode} prep={p} kase={c} contact={byPos[s.pos_local_code]}
+        return <FieldJobCard assets={byAsset} stop={s} driver={driver} mode={card.mode} prep={p} kase={c} contact={byPos[s.pos_local_code]}
           onCancel={() => setCard(null)} onDone={() => { setCard(null); refreshPending() }} />
       })()}
     </div>
