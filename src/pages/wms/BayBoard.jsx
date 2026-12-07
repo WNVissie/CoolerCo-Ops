@@ -21,6 +21,12 @@ export const BAYS = [
   { key: 'scrap', icon: '⚫', label: 'Scrap', hint: 'to be scrapped' },
 ]
 const REFRESH = 15000
+const FILTERS = [
+  { key: 'model', icon: '🧊', label: 'Model' },
+  { key: 'condition', icon: '⭐', label: 'Condition' },
+  { key: 'branding', icon: '🎨', label: 'Branding' },
+  { key: 'status', icon: '🔖', label: 'Status' },
+]
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
 export default function BayBoard() {
@@ -61,7 +67,17 @@ export default function BayBoard() {
   }, [])
 
   const whs = useMemo(() => [...new Set((rows || []).map(r => r.warehouse_code).filter(Boolean))].sort(), [rows])
-  const here = useMemo(() => (rows || []).filter(r => !wh || r.warehouse_code === wh), [rows, wh])
+  const whRows = useMemo(() => (rows || []).filter(r => !wh || r.warehouse_code === wh), [rows, wh])
+  // Quick filter (Wanda 7 Dec): model, condition, branding, status. Pick a status and see which bays its coolers sit in;
+  // pick a model to see where all of that model are. Counts on each chip follow the other filters.
+  const [filt, setFilt] = useState({})
+  const here = useMemo(() => whRows.filter(r => FILTERS.every(f => !filt[f.key] || (r[f.key] || '—') === filt[f.key])), [whRows, filt])
+  const optsFor = key => {
+    const m = {}
+    for (const r of whRows) if (FILTERS.every(f => f.key === key || !filt[f.key] || (r[f.key] || '—') === filt[f.key])) { const v = r[key] || '—'; m[v] = (m[v] || 0) + 1 }
+    return Object.entries(m).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  }
+  const nFilt = Object.values(filt).filter(Boolean).length
   const byBay = useMemo(() => Object.fromEntries(BAYS.map(b => [b.key, here.filter(r => r.bay === b.key)])), [here])
   const stores = useMemo(() => {
     const m = {}
@@ -86,11 +102,27 @@ export default function BayBoard() {
           <span className="text3" style={{ fontSize: 11 }}>{stamp ? `Live · updated ${stamp.toLocaleTimeString('en-ZA')}` : 'Loading…'} · {num(inWh.length)} in the warehouse · {num(here.length - inWh.length)} at stores</span>
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             <TapePicker tape={tape} onChange={setTapeW} />
-            <button className="btn btn-ghost btn-sm" disabled={!here.length} onClick={() => scanSheet(here, client, wh, stores)} title="A4 'warehouse floor' with a QR per cooler — print it or show it on a screen and scan it">🖨 Scan sheet</button>
+            <button className="btn btn-ghost btn-sm" disabled={!here.length} onClick={() => scanSheet(whRows, client, wh, stores)} title="A4 'warehouse floor' with a QR per cooler — print it or show it on a screen and scan it">🖨 Scan sheet</button>
             {!isIphone() && <button className="btn btn-ghost btn-sm" disabled={!inWh.length} onClick={() => printLabelDirect(inWh.map(asLabel), tape)} title="Barcode labels (P-touch) for every cooler in the warehouse">🏷 Barcodes ({num(inWh.length)})</button>}
             {!isIphone() && <button className="btn btn-ghost btn-sm" disabled={!stores.length} onClick={() => printCoolerStickers(client, here.filter(r => r.bay === 'store').map(r => ({ asset: r.asset_number, barcode: r.asset_number, model: r.model })), { tape }).catch(e => alert(e.message))} title="Cooler stickers (store QR) for every cooler at a store">🧊 Stickers</button>}
           </span>
         </div>
+
+        <details className="sec" open style={{ marginTop: 8 }}>
+          <summary>🔎 Quick filter{nFilt ? ` · ${nFilt} on · ${num(here.length)} of ${num(whRows.length)} coolers` : ' · model, condition, branding, status'}</summary>
+          <div className="sec-body">
+            {FILTERS.map(f => { const opts = optsFor(f.key); return (
+              <div key={f.key} style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginBottom: 6 }}>
+                <span className="text3" style={{ fontSize: 11, minWidth: 70, paddingTop: 3 }}>{f.icon} {f.label}</span>
+                <div className="chip-pick">
+                  <button className={`chip-opt${!filt[f.key] ? ' on' : ''}`} onClick={() => setFilt(x => ({ ...x, [f.key]: '' }))}>All</button>
+                  {opts.map(([v, n]) => <button key={v} className={`chip-opt${filt[f.key] === v ? ' on' : ''}`} title={v} onClick={() => setFilt(x => ({ ...x, [f.key]: x[f.key] === v ? '' : v }))}>{v.length > 34 ? v.slice(0, 32) + '…' : v} <b>{n}</b></button>)}
+                </div>
+              </div>) })}
+            {nFilt > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setFilt({})}>✕ Clear filters</button>}
+            <div className="text3" style={{ fontSize: 10.5, marginTop: 4 }}>Tip: pick a status (e.g. "awaiting repair") — every cooler with it should sit in one bay. A cooler in another bay, or a model / condition where you don't expect it, needs a look.</div>
+          </div>
+        </details>
 
         <ScanBox wh={wh} onDone={() => setTick(t => t + 1)} />
 

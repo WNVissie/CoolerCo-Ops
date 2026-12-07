@@ -18,6 +18,8 @@ export default function TestRoutes() {
   const [slot, setSlot] = useState('')
   const [search, setSearch] = useState('')
   const [source, setSource] = useState('coolerco')
+  const [kind, setKind] = useState(() => localStorage.getItem('cc_tr_kind') || 'all')
+  const [ctype, setCtype] = useState('')
   const [cands, setCands] = useState(null)
   const [picked, setPicked] = useState([])
   const [routes, setRoutes] = useState([])
@@ -59,6 +61,10 @@ export default function TestRoutes() {
   }
   const slotLabel = s => `${s.person_name || '—'} · ${s.routeiq_username} (${s.worker_type})`
 
+  const inKind = (cands || []).filter(c => kindOf(c.case_type, kind))
+  const typeCounts = Object.entries(inKind.reduce((m, c) => (m[c.case_type || '—'] = (m[c.case_type || '—'] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1])
+  const shown = cands && inKind.filter(c => !ctype || (c.case_type || '—') === ctype)
+
   return (
     <>
       <Topbar title="🧪 Test routes" sub="Build routes on the TEST system to test the Field app with Tiger / CoolerCo cases" />
@@ -93,12 +99,21 @@ export default function TestRoutes() {
                   <button key={k} className={`seg-btn ${source === k ? 'on' : ''}`} onClick={() => setSource(k)}>{l}</button>))}
               </div>
               <input className="field-ctrl" placeholder="Case no., store or L-code" value={search} onChange={e => setSearch(e.target.value)} style={{ flex: 1, minWidth: 160 }} />
+              <div className="seg">
+                {[['all', 'All types'], ['logistics', '🚚 Logistics'], ['repairs', '🛠 Repairs']].map(([k, l]) => (
+                  <button key={k} className={`seg-btn ${kind === k ? 'on' : ''}`} onClick={() => { setKind(k); setCtype(''); localStorage.setItem('cc_tr_kind', k) }}>{l} <b>{(cands || []).filter(c => kindOf(c.case_type, k)).length}</b></button>))}
+              </div>
             </div>
             {source !== 'coolerco' && <div className="text3" style={{ fontSize: 11, margin: '4px 0' }}>Tip: a COM case already on a real route moves to your test route on TEST until the next copy from production (08:30 / 19:30).</div>}
+            {typeCounts.length > 1 && <div className="chip-pick" style={{ margin: '6px 0' }}>
+              <button className={`chip-opt${!ctype ? ' on' : ''}`} onClick={() => setCtype('')}>All</button>
+              {typeCounts.map(([t, n]) => <button key={t} className={`chip-opt${ctype === t ? ' on' : ''}`} onClick={() => setCtype(ctype === t ? '' : t)}>{t} <b>{n}</b></button>)}
+            </div>}
             {!cands && <div className="load-state"><span className="spinner" /></div>}
+            {cands?.length > 0 && shown.length === 0 && <div className="text3" style={{ fontSize: 12 }}>No cases of this type — change the filter.</div>}
             {cands?.length === 0 && <div className="text3" style={{ fontSize: 12 }}>No open cases found. Log a Tiger / CoolerCo case first (customer portal or Requests).</div>}
             <div style={{ maxHeight: 420, overflow: 'auto' }}>
-              {cands?.map(c => (
+              {shown?.map(c => (
                 <label key={c.case_number} style={{ display: 'flex', gap: 8, padding: '6px 0', borderBottom: '1px solid var(--border, #eee)', fontSize: 12, cursor: 'pointer' }}>
                   <input type="checkbox" checked={picked.includes(c.case_number)} onChange={() => toggle(c.case_number)} />
                   <div style={{ flex: 1 }}>
@@ -143,4 +158,13 @@ export default function TestRoutes() {
       </div>
     </>
   )
+}
+
+// 🚚 Logistics = a truck job (deliver / replace / remove); 🛠 Repairs = technician or workshop work.
+const LOGISTICS = /deliver|replacement|removal|prepare|receive/i
+const REPAIRS = /repair|decal|scrap/i
+function kindOf(t, k) {
+  if (k === 'logistics') return LOGISTICS.test(t || '')
+  if (k === 'repairs') return REPAIRS.test(t || '') && !LOGISTICS.test(t || '')
+  return true
 }
