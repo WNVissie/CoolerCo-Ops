@@ -123,11 +123,14 @@ export default function FieldTrip() {
           assets = [...(al.data || []), ...((ra.error ? [] : ra.data) || []).map(x => ({ name: x.asset_number, bar_code: x.asset_number, serial_number: x.serial_number, product_base: x.model }))]
         }
       } catch { /* optional */ }
+      // Step CoolerCo sent to COM per case (script 079) - COM's own status only arrives with the next COM download
+      let progress = []
+      if (stops.length) { try { const { data, error } = await supabase.rpc('coolerco_case_progress', { p_cases: [...new Set(stops.map(s => s.case_number).filter(Boolean))] }); if (!error) progress = data || [] } catch { /* 079 missing */ } }
       let fs = []
       if (stops.length && localStorage.getItem('cc_field_031') === '1') { try { fs = await serverStatus(stops.map(s => s.id)) } catch { /* 031 missing / no rights */ } }
       let re = { events: [], reports: [] }
       if (routes?.length && localStorage.getItem('cc_field_033') === '1') { try { re = await serverRouteEvents(routes.map(r => r.id)) } catch { /* 033 missing */ } }
-      const t = { routes: routes || [], stops, cases, contacts, prep, assets, fs, re, at: Date.now() }
+      const t = { routes: routes || [], stops, cases, contacts, prep, assets, progress, fs, re, at: Date.now() }
       setTrip(t); kvSet(key, t) // keep for offline
     } catch (e) {
       const saved = await kvGet(key)
@@ -139,6 +142,7 @@ export default function FieldTrip() {
   const byCase = useMemo(() => Object.fromEntries((trip?.cases || []).map(c => [c.case_number, c])), [trip])
   const byPos = useMemo(() => Object.fromEntries((trip?.contacts || []).map(c => [c.pos_local_code, c])), [trip])
   const byPrep = useMemo(() => Object.fromEntries((trip?.prep || []).map(p => [p.case_number, p])), [trip])
+  const byProg = useMemo(() => Object.fromEntries((trip?.progress || []).map(x => [x.case_number, x])), [trip])
   const byAsset = useMemo(() => Object.fromEntries((trip?.assets || []).map(a => [a.name, a])), [trip])
   const fstate = useMemo(() => mergeState(trip?.fs, pending), [trip, pending])
   // 🚚 Load truck (069): what is scanned onto each route's truck
@@ -207,6 +211,8 @@ export default function FieldTrip() {
             <div className="f-grow">
               <strong>{s.point_of_sale}</strong>
               <small>{CASE_TYPE_ICON[s.case_type] || '📄'} {s.case_type} · {s.case_number}{s.planned_arrival_at ? ` · ⏰ ${fmtTime(s.planned_arrival_at)}` : ''}</small>
+              {addr && <small className="f-stop-addr">📍 {addr}</small>}
+              {(k?.customer_contact_name || phone) && <small className="f-stop-addr">👤 {k?.customer_contact_name || 'Contact'}{phone ? ` · ${phone}` : ''}</small>}
             </div>
             <span className="text3">{isOpen ? '▴' : '▾'}</span>
           </button>
@@ -216,10 +222,13 @@ export default function FieldTrip() {
               : <span className={`tag tag-${oc[1]}`}>{oc[0]}</span>}
             {f.left_at && <span className="tag tag-neutral">🚪 Left {fmtTime(f.left_at)}</span>}
             {f.pending && <span className="tag tag-orange" title="Saved on this phone, waiting for signal">⏳ waiting to send</span>}
-            {c && <span className={`tag tag-${statusColor(c.status_reason)}`} title={c._com ? 'Live status in COM' : 'Case status in CoolerCo'}>{c._com ? 'COM: ' : ''}{c.status_reason}</span>}
+            {byProg[s.case_number] ? (() => { const g = byProg[s.case_number]; return (
+              <span className={`tag tag-${statusColor(g.com_status)}`} title={`Last step sent to COM: ${g.step} (${g.step_status === 'done' ? 'Done in COM' : 'sent, waiting for COM'})`}>{g.step_status === 'done' ? '' : '⏳ '}{g.com_status}</span>) })()
+              : c && <span className={`tag tag-${statusColor(c.status_reason)}`} title={c._com ? 'Live status in COM' : 'Case status in CoolerCo'}>{c._com ? 'COM: ' : ''}{c.status_reason}</span>}
             {c?.sla_status && <span className="tag tag-neutral">{c.sla_status}</span>}
             {s.asset_count > 0 && <span className="tag tag-neutral">❄️ {s.asset_count}</span>}
           </div>
+          {byProg[s.case_number] && <small className="f-stop-prog">📤 COM: {byProg[s.case_number].step} {byProg[s.case_number].step_status === 'done' ? '✓ done' : '· sent, waiting for COM'} {fmtTime(byProg[s.case_number].step_at)}{byProg[s.case_number].next_hint ? ` · ${byProg[s.case_number].next_hint}` : ''}</small>}
           <StopAssets stop={s} prep={p} kase={c} assets={byAsset} />
           {isOpen && (
             <>

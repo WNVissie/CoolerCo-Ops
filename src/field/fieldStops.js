@@ -70,7 +70,15 @@ export async function lookupAsset(raw) {
       const { data: reg } = await supabase.from('coolerco_all_assets')
         .select('client_code,asset_number,bar_code,serial_number,model,branding,condition,status,location_type,location_name')
         .eq('source', 'CoolerCo').or(`asset_number.in.(${list}),serial_number.in.(${list})`).limit(1)
-      const r = reg?.[0]
+      let r = reg?.[0]
+      if (!r) {
+        // COM UAT test coolers (TEST only, script 070) - the table is not there on production, so an error is ignored
+        const { data: ua, error: ue } = await supabase.from('coolerco_uat_assets')
+          .select('name,product_base,product_variant,brand_hierarchy,condition,asset_status,uat_account').in('name', keys).limit(1)
+        const u = !ue && ua?.[0]
+        if (u) return { asset: { name: u.name, bar_code: null, product_base: u.product_base, product_variant: u.product_variant, brand_hierarchy: u.brand_hierarchy,
+          condition: u.condition, asset_status: u.asset_status, asset_location: 'Warehouse', assign_account: u.uat_account || 'COM UAT warehouse' }, source: 'live' }
+      }
       return { asset: r ? { name: r.asset_number, bar_code: r.asset_number, local_code: r.serial_number, serial_number: r.serial_number,
         product_variant: r.model, product_base: r.model, brand_hierarchy: r.branding, condition: r.condition, asset_status: r.status,
         asset_location: r.location_type, assign_account: r.location_name, client_code: r.client_code } : null, source: 'live' }
@@ -189,7 +197,7 @@ export async function pendingRouteRows() {
 // Warehouse pins (same as RouteIQ's trip sheet) — used to say how far a trip start was from the WH.
 export const WAREHOUSE_PINS = {
   'RTMA Bloemfontein': [-29.0966, 26.1596], 'RTMA Cape Town': [-33.8084, 18.5323], 'RTMA Durban': [-29.83339271205558, 30.828805066371313],
-  'RTMA East London': [-32.9809, 27.9116], 'RTMA Gauteng': [-26.0390, 28.2320], 'RTMA George': [-33.9875, 22.4529],
+  'RTMA East London': [-32.9809, 27.9116], 'RTMA Gauteng': [-26.1019, 28.2633], 'RTMA George': [-33.9875, 22.4529],
   'RTMA Nelspruit': [-25.3274, 31.0180], 'RTMA Polokwane': [-23.8842, 29.4591], 'RTMA Port Elizabeth': [-33.9547, 25.5792],
 }
 export const TRIP_START = { warehouse: 'from_warehouse', current_location: 'from_current_location' }
