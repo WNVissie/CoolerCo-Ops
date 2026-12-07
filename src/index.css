@@ -172,7 +172,7 @@ body {
 .card-count { font-size: 11px; color: var(--text3); }
 
 /* ── TABLE ─────────────────────── */
-.tbl-wrap { overflow-x: auto; }
+.tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
 .tbl { width: 100%; border-collapse: collapse; }
 .tbl th {
   text-align: left; padding: 8px 12px;
@@ -598,12 +598,12 @@ input.field-ctrl:focus, textarea.field-ctrl:focus { border-color: var(--accent);
 .tbl tr.row-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* Cases: open cases per warehouse */
 .wh-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.wh-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); cursor: pointer; text-align: left; font: inherit; min-height: 44px; }
-.wh-card:hover { border-color: var(--accent); }
-.wh-card.on { border-color: var(--accent); background: var(--accent-l); }
-.wh-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wh-cards .wh-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); cursor: pointer; text-align: left; font: inherit; min-height: 44px; }
+.wh-cards .wh-card:hover { border-color: var(--accent); }
+.wh-cards .wh-card.on { border-color: var(--accent); background: var(--accent-l); }
+.wh-cards .wh-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wh-card-n { font-size: 17px; font-weight: 700; color: var(--orange); }
-.wh-card.on .wh-card-n { color: var(--accent); }
+.wh-cards .wh-card.on .wh-card-n { color: var(--accent); }
 .wh-card-l { font-size: 11px; color: var(--text2); }
 @media (max-width: 640px) {
   /* phones: warehouse cards in one row you swipe sideways, so the list stays near the top */
@@ -775,7 +775,7 @@ input.field-ctrl:focus, textarea.field-ctrl:focus { border-color: var(--accent);
 
 /* 📦 Stock drill-down (062) */
 .wh-card > .wh-card-hd { cursor: pointer; }
-.wh-card.on { outline: 2px solid var(--accent); }
+.wh-cards .wh-card.on { outline: 2px solid var(--accent); }
 .stock-detail { margin-bottom: 12px; scroll-margin-top: 70px; }
 .stock-detail .stock-model:hover { filter: brightness(.97); }
 .wh-total small.wh-rtw { white-space: nowrap; margin-top: 2px; }

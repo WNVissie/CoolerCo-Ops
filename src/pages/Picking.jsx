@@ -308,7 +308,7 @@ function MagnumPicking({ field, switcher, onOther }) {
           </div>
         </details>
       </div>
-      <Candidates line={choose} onClose={() => setChoose(null)} onDone={t => { setChoose(null); setMsg({ t }); setTick(n => n + 1) }} />
+      <Candidates line={choose} onClose={() => setChoose(null)} onChanged={() => setTick(n => n + 1)} onDone={t => { setChoose(null); setMsg({ t }); setTick(n => n + 1) }} />
     </>
   )
 }
@@ -394,7 +394,7 @@ function OverrideRow({ o, lines, canDecide, onDone }) {
 }
 
 // ✨ Options for one stop → select (asks a reason when the cooler doesn't fully match)
-function Candidates({ line, onClose, onDone }) {
+function Candidates({ line, onClose, onDone, onChanged }) {
   const [list, setList] = useState(null)
   const [pending, setPending] = useState(null) // { c, r } — select answer with problems
   const [err, setErr] = useState(null)
@@ -421,6 +421,9 @@ function Candidates({ line, onClose, onDone }) {
           <div>Asked: {line.req_family_name || line.req_base} · {line.req_condition || 'any condition'} · {line.req_brand || 'any branding'}</div>
           {line.selected_asset && <div className="text3">Now: {line.selected_bar_code} ({line.selected_condition})</div>}
         </div>
+        <div style={{ fontSize: 11.5, fontWeight: 600, margin: '2px 0 4px' }}>📷 Scan or type a cooler — it is picked for this stop</div>
+        <PickScan key={line.case_number} day={line.route_date} line={line} onPicked={() => onChanged && onChanged()} />
+        <div style={{ fontSize: 11.5, fontWeight: 600, margin: '8px 0 4px' }}>…or choose from the suggestions</div>
         {err && <div className="form-msg error">{err}</div>}
         {pending && (
           <div className="req-box" style={{ borderColor: 'var(--orange)', marginBottom: 10 }}>
@@ -476,19 +479,20 @@ function OutOfStock({ line, onDone }) {
 }
 
 // 📷 Scan to pick — camera (continuous) or hand scanner / typing. The scan finds its own stop.
-function PickScan({ day, wh, onPicked, onClose }) {
+function PickScan({ day, wh, onPicked, onClose, line = null }) {
   const [code, setCode] = useState('')
   const [cam, setCam] = useState(false)
   const [res, setRes] = useState(null) // last result + what was sent
   const [busy, setBusy] = useState(false)
   const timer = useRef(entryTimer())
   const inp = useRef(null)
-  useEffect(() => { inp.current?.focus() }, [])
+  useEffect(() => { if (!line) inp.current?.focus() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(raw, how, extra = {}) {
     const k = String(raw || '').trim(); if (!k) return
     setBusy(true); setCode('')
-    const args = { p_code: k, p_date: day, p_warehouse: whCaseName(wh), p_how: how, p_route: extra.route || null, p_case: extra.case || null,
+    const args = { p_code: k, p_date: day, p_warehouse: line ? (line.warehouse_group || null) : whCaseName(wh), p_how: how,
+      p_route: extra.route || line?.route_id || null, p_case: extra.case || line?.case_number || null,
       p_reason: extra.reason || null, p_client: crypto.randomUUID() }
     const { data: r, error } = await supabase.rpc('coolerco_pick_scan', args)
     setBusy(false)
@@ -497,7 +501,7 @@ function PickScan({ day, wh, onPicked, onClose }) {
     buzz(!good); beep(!good && out.result !== 'choose_stop')
     setRes({ ...out, code: k, how, sent: extra })
     if (good) { onPicked(); if (how !== 'typed' && out.asset) labelAfterScan(out.asset) }
-    inp.current?.focus()
+    if (!line) inp.current?.focus()
   }
   const again = extra => send(res.code, res.how, { route: res.sent.route, case: res.sent.case, ...extra })
   const tone = { picked: 'ok', choose_stop: 'ask', needs_reason: 'warn', needs_supervisor: 'warn', wrong_cooler: 'bad', blocked: 'bad', not_found: 'warn', no_stop: 'warn', error: 'bad' }[res?.result] || 'ask'
@@ -533,9 +537,9 @@ function PickScan({ day, wh, onPicked, onClose }) {
       <form className="scan-find" style={{ marginBottom: res ? 8 : 0 }} onSubmit={e => { e.preventDefault(); send(code, timer.current.wasScanner(code.trim()) ? 'scanner' : 'typed') }}>
         <button type="button" className="btn btn-primary scan-cam-btn" onClick={() => setCam(true)}>📷 Scan</button>
         <div className="search-wrap"><span className="ico">📦</span>
-          <input ref={inp} enterKeyHint="go" autoComplete="off" placeholder={`Scan a cooler to pick · ${WH_NAMES[wh]} · ${dayLabel(day)}`} value={code}
+          <input ref={inp} enterKeyHint="go" autoComplete="off" placeholder={line ? `Scan or type the cooler for stop ${line.stop_sequence ?? ''}` : `Scan a cooler to pick · ${WH_NAMES[wh]} · ${dayLabel(day)}`} value={code}
             onChange={e => { timer.current.onChange(e.target.value); setCode(e.target.value) }} /></div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close scanning">✕</button>
+        {onClose && <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close scanning">✕</button>}
       </form>
       {!cam && panel}
       {cam && <CameraScan continuous paused={busy} onClose={() => setCam(false)} onResult={t => send(t, 'camera')}>{panel}</CameraScan>}
