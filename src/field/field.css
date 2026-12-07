@@ -239,3 +239,10 @@
 /* Stop card: address + contact in the header, COM step line (Wanda 7 Dec) */
 .f-stop-addr { display: block; font-size: 11.5px; color: var(--text2); margin-top: 1px; }
 .f-stop-prog { display: block; font-size: 11px; color: var(--text2); margin: 4px 0 2px; }
+
+/* Job card: scanned cooler matches the plan? (Wanda 7 Dec) */
+.f-jc-asset.match-ok { border-left: 4px solid var(--green, #16a34a); padding-left: 8px; background: rgba(22,163,74,.08); border-radius: 8px; }
+.f-jc-asset.match-bad { border-left: 4px solid var(--red, #dc2626); padding-left: 8px; background: rgba(220,38,38,.10); border-radius: 8px; }
+.f-jc-match { font-weight: 700; font-size: 14px; margin: 6px 0 2px; }
+.f-jc-match.ok { color: var(--green, #16a34a); }
+.f-jc-match.bad { color: var(--red, #dc2626); }

@@ -32,6 +32,8 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
   const [repairWork, setRepairWork] = useState('')
   const [spares, setSpares] = useState([])
   const [codes, setCodes] = useState(() => Object.fromEntries(planned.map(a => [a.role, savedCheck(stop.id, a.role)?.code || a.code || ''])))
+  // green / red only once the driver scanned or typed (a scan with 📷 Check on the trip counts), not for the pre-filled plan
+  const [touched, setTouched] = useState(() => Object.fromEntries(planned.map(a => [a.role, !!savedCheck(stop.id, a.role)])))
   const [info, setInfo] = useState({}) // role → { [code]: { asset, source, error, loading } }
   const [cam, setCam] = useState(null)
   const [name, setName] = useState(contact?.customer_contact_name || '')
@@ -65,6 +67,24 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
     return () => clearTimeout(t)
   }, [codes]) // eslint-disable-line react-hooks/exhaustive-deps
   const found = r => { const c = codes[r]?.trim(); return c && info[r]?.[c] ? info[r][c] : null }
+  // Wanda 7 Dec: scanning the cooler at the store must confirm at once - green when it is the planned cooler,
+  // red + buzz when it is not. Matches on barcode, AST no, SAP no or local code.
+  const matchOf = a => {
+    const c = codes[a.role]?.trim(); if (!c || !touched[a.role] || !(a.code || a.name || a.sap)) return null
+    const f = found(a.role); if (f?.loading) return null
+    const x = f?.asset || {}
+    const have = new Set([c, x.bar_code, x.name, x.sap_number, x.local_code].filter(Boolean).map(v => String(v).toUpperCase()))
+    return [a.code, a.name, a.sap].filter(Boolean).some(w => have.has(String(w).toUpperCase())) ? 'ok' : 'bad'
+  }
+  const matchKey = planned.map(a => `${a.role}:${codes[a.role]?.trim() || ''}:${matchOf(a) || ''}`).join('|')
+  const lastBuzz = useRef('')
+  useEffect(() => {
+    for (const a of planned) {
+      const m = matchOf(a), k = `${a.role}:${codes[a.role]?.trim()}:${m}`
+      if (m && !lastBuzz.current.includes(k)) { try { navigator.vibrate?.(m === 'bad' ? [200, 80, 200, 80, 300] : 60) } catch { /* none */ } }
+    }
+    lastBuzz.current = matchKey
+  }, [matchKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const ok = result === 'service_completed'
   const pDel = planned.find(a => a.role === 'delivered')
@@ -122,15 +142,18 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
 
         {planned.map(a => {
           const R = ROLE[a.role], f = found(a.role), x = f?.asset
-          const differs = a.code && codes[a.role]?.trim() && codes[a.role].trim() !== a.code && x?.bar_code !== a.code
+          const m = matchOf(a)
+          const differs = m === 'bad'
           return (
-            <div key={a.role} className="f-jc-asset">
+            <div key={a.role} className={`f-jc-asset${m ? ' match-' + m : ''}`}>
               <div className="field-lbl">{R.icon} {ok ? R.done : R.todo}</div>
               <div className="f-row" style={{ gap: 6 }}>
-                <input className="field-ctrl f-grow mono" placeholder="Barcode / asset no." value={codes[a.role] || ''} onChange={e => setCodes(c => ({ ...c, [a.role]: e.target.value }))} />
+                <input className="field-ctrl f-grow mono" placeholder="Barcode / asset no." value={codes[a.role] || ''} onChange={e => { setTouched(t => ({ ...t, [a.role]: true })); setCodes(c => ({ ...c, [a.role]: e.target.value })) }} />
                 <button className="btn btn-ghost btn-sm" onClick={() => setCam(a.role)}>📷</button>
               </div>
-              {a.code && <small className="text3">Planned: <b className="mono">{a.code}</b> · {cleanBase(a.base) || '—'}{a.condition ? ` · ${a.condition}` : ''}{a.branding ? ` · ${a.branding}` : ''}</small>}
+              {m === 'ok' && <div className="f-jc-match ok">✅ Correct cooler — matches the planned one</div>}
+              {m === 'bad' && <div className="f-jc-match bad">⛔ Not the planned cooler — check the barcode before you go on</div>}
+              {a.code && <small className="text3">Planned: <b className="mono">{a.code}</b>{a.sap ? <> · SAP no <b className="mono">{a.sap}</b></> : null} · {cleanBase(a.base) || '—'}{a.condition ? ` · ${a.condition}` : ''}{a.branding ? ` · ${a.branding}` : ''}</small>}
               {!a.code && a.role === 'delivered' && <small className="f-asset-warn">⚠ Not picked in the warehouse — requested {cleanBase(a.base) || 'model unknown'}</small>}
               {f?.loading && <small className="text3">🔎 Looking up the asset…</small>}
               {f && !f.loading && x && (
@@ -205,7 +228,7 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
           {ok ? 'Successful service needs two photos and a signature, or the reason the customer would not sign.' : 'Unsuccessful outcomes need a note and are not marked Completed.'} Saved on the phone first, sent when there is signal.
         </p>
       </div>
-      {cam && <CameraScan onClose={() => setCam(null)} onResult={t => { const r = cam; setCam(null); setCodes(c => ({ ...c, [r]: codeCandidates(t)[0] || t })) }} />}
+      {cam && <CameraScan onClose={() => setCam(null)} onResult={t => { const r = cam; setCam(null); setTouched(x => ({ ...x, [r]: true })); setCodes(c => ({ ...c, [r]: codeCandidates(t)[0] || t })) }} />}
     </div>
   )
 }
