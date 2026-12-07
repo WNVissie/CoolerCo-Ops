@@ -30,7 +30,7 @@ export function plannedAssets(s, p, c, assets = {}) {
   const pickedBar = out[0]?.code
   const pick = ast => {
     const r = stopAssets.find(x => x.code && x.code !== pickedBar)
-    if (ast) { const a = info(ast); return { code: a.bar_code || r?.code || null, name: ast, sap: a.sap_number || null, serial: a.serial_number, base: a.product_base || r?.base } }
+    if (ast) { const a = info(ast); return { code: a.bar_code || r?.code || null, name: ast, sap: a.sap_number || null, local: a.local_code || null, serial: a.serial_number, base: a.product_base || r?.base } }
     return { code: r?.code || null, base: r?.base }
   }
   if (roles.includes('removed')) out.push({ role: 'removed', ...pick(c?.asset_removed), asset: c?.asset_removed })
@@ -45,6 +45,8 @@ export default function StopAssets({ stop, prep, kase, assets }) {
   const [checks, setChecks] = useState(() => Object.fromEntries(list.map(a => [a.role, savedCheck(stop.id, a.role)])))
   const [cam, setCam] = useState(null)
   const [busy, setBusy] = useState(null)
+  const [typing, setTyping] = useState(null) // role being typed (no barcode to scan - Wanda 7 Dec)
+  const [typed, setTyped] = useState('')
   if (!list.length) return null
 
   const check = async (a, raw) => {
@@ -52,7 +54,7 @@ export default function StopAssets({ stop, prep, kase, assets }) {
     const keys = codeCandidates(raw)
     const found = (await lookupAsset(raw).catch(() => ({}))).asset
     const ids = new Set([...keys, found?.bar_code, found?.name, found?.local_code, found?.sap_number].filter(Boolean).map(String))
-    const want = [a.code, a.name, a.sap].filter(Boolean).map(String)
+    const want = [a.code, a.name, a.sap, a.local].filter(Boolean).map(String)
     const ok = want.length ? want.some(w => ids.has(w)) : null
     const res = { code: found?.bar_code || keys[0] || raw, name: found?.name, base: found?.product_base, ok, at: Date.now() }
     localStorage.setItem(key(stop.id, a.role), JSON.stringify(res))
@@ -82,7 +84,15 @@ export default function StopAssets({ stop, prep, kase, assets }) {
                 </span>
               )}
             </div>
-            <button className="btn btn-ghost btn-sm f-asset-scan" disabled={busy === a.role} onClick={() => setCam(a)}>{busy === a.role ? '…' : ck ? '📷 Again' : '📷 Check'}</button>
+            <div className="f-asset-btns">
+              <button className="btn btn-ghost btn-sm f-asset-scan" disabled={busy === a.role} onClick={() => setCam(a)}>{busy === a.role ? '…' : ck ? '📷 Again' : '📷 Check'}</button>
+              <button className="btn btn-ghost btn-sm" title="No barcode to scan? Type the barcode, local code or SAP no" onClick={() => { setTyping(typing === a.role ? null : a.role); setTyped('') }}>⌨ Type</button>
+            </div>
+            {typing === a.role && (
+              <form className="f-asset-type" onSubmit={e => { e.preventDefault(); const t = typed.trim(); if (!t) return; setTyping(null); setTyped(''); check(a, t) }}>
+                <input className="field-ctrl" autoFocus value={typed} onChange={e => setTyped(e.target.value)} placeholder="Barcode, local code or SAP no" enterKeyHint="go" autoComplete="off" />
+                <button className="btn btn-primary btn-sm" type="submit">Check</button>
+              </form>)}
           </div>
         )
       })}

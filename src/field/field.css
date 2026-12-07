@@ -246,3 +246,9 @@
 .f-jc-match { font-weight: 700; font-size: 14px; margin: 6px 0 2px; }
 .f-jc-match.ok { color: var(--green, #16a34a); }
 .f-jc-match.bad { color: var(--red, #dc2626); }
+
+/* Trip card: scan or type the cooler at the store (Wanda 7 Dec) */
+.f-asset { flex-wrap: wrap; }
+.f-asset-btns { display: flex; flex-direction: column; gap: 4px; }
+.f-asset-type { flex-basis: 100%; display: flex; gap: 6px; margin-top: 6px; }
+.f-asset-type .field-ctrl { flex: 1; font-size: 16px; }

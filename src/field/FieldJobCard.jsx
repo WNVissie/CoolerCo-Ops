@@ -74,7 +74,7 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
     const f = found(a.role); if (f?.loading) return null
     const x = f?.asset || {}
     const have = new Set([c, x.bar_code, x.name, x.sap_number, x.local_code].filter(Boolean).map(v => String(v).toUpperCase()))
-    return [a.code, a.name, a.sap].filter(Boolean).some(w => have.has(String(w).toUpperCase())) ? 'ok' : 'bad'
+    return [a.code, a.name, a.sap, a.local].filter(Boolean).some(w => have.has(String(w).toUpperCase())) ? 'ok' : 'bad'
   }
   const matchKey = planned.map(a => `${a.role}:${codes[a.role]?.trim() || ''}:${matchOf(a) || ''}`).join('|')
   const lastBuzz = useRef('')
@@ -148,7 +148,7 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
             <div key={a.role} className={`f-jc-asset${m ? ' match-' + m : ''}`}>
               <div className="field-lbl">{R.icon} {ok ? R.done : R.todo}</div>
               <div className="f-row" style={{ gap: 6 }}>
-                <input className="field-ctrl f-grow mono" placeholder="Barcode / asset no." value={codes[a.role] || ''} onChange={e => { setTouched(t => ({ ...t, [a.role]: true })); setCodes(c => ({ ...c, [a.role]: e.target.value })) }} />
+                <input className="field-ctrl f-grow mono" placeholder="Scan, or type barcode / local code / SAP no" value={codes[a.role] || ''} onChange={e => { setTouched(t => ({ ...t, [a.role]: true })); setCodes(c => ({ ...c, [a.role]: e.target.value })) }} />
                 <button className="btn btn-ghost btn-sm" onClick={() => setCam(a.role)}>📷</button>
               </div>
               {m === 'ok' && <div className="f-jc-match ok">✅ Correct cooler — matches the planned one</div>}
