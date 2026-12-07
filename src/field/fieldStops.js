@@ -73,10 +73,13 @@ export async function lookupAsset(raw) {
       let r = reg?.[0]
       if (!r) {
         // COM UAT test coolers (TEST only, script 070) - the table is not there on production, so an error is ignored
-        const { data: ua, error: ue } = await supabase.from('coolerco_uat_assets')
-          .select('name,product_base,product_variant,brand_hierarchy,condition,asset_status,uat_account').in('name', keys).limit(1)
+        let { data: ua, error: ue } = await supabase.from('coolerco_uat_assets')
+          .select('name,bar_code,local_code,serial_number,product_base,product_variant,brand_hierarchy,condition,asset_status,uat_account')
+          .or(`name.in.(${list}),bar_code.in.(${list}),local_code.in.(${list})`).limit(1)
+        if (ue) ({ data: ua, error: ue } = await supabase.from('coolerco_uat_assets') // before script 080 (no barcode columns)
+          .select('name,product_base,product_variant,brand_hierarchy,condition,asset_status,uat_account').in('name', keys).limit(1))
         const u = !ue && ua?.[0]
-        if (u) return { asset: { name: u.name, bar_code: null, product_base: u.product_base, product_variant: u.product_variant, brand_hierarchy: u.brand_hierarchy,
+        if (u) return { asset: { name: u.name, bar_code: u.bar_code || null, local_code: u.local_code || null, serial_number: u.serial_number || null, product_base: u.product_base, product_variant: u.product_variant, brand_hierarchy: u.brand_hierarchy,
           condition: u.condition, asset_status: u.asset_status, asset_location: 'Warehouse', assign_account: u.uat_account || 'COM UAT warehouse' }, source: 'live' }
       }
       return { asset: r ? { name: r.asset_number, bar_code: r.asset_number, local_code: r.serial_number, serial_number: r.serial_number,

@@ -73,7 +73,7 @@ export default function StopAssets({ stop, prep, kase, assets }) {
               {a.code ? <b className="mono">{a.code}</b>
                 : a.name ? <b className="mono" style={{ fontSize: 12 }}>{a.name}</b>
                 : <b className="text3">{a.role === 'delivered' ? 'Not picked yet' : 'No barcode on the stop'}</b>}
-              {(a.sap || a.serial) && <span className="f-asset-sap">{a.sap ? <>SAP no <b className="mono">{a.sap}</b></> : <>Serial <b className="mono">{a.serial}</b></>}</span>}
+              {(a.local || a.sap) && <span className="f-asset-sap">{a.local ? <>Local code <b className="mono">{a.local}</b></> : null}{a.local && a.sap ? ' · ' : ''}{a.sap ? <>SAP no <b className="mono">{a.sap}</b></> : null}</span>}
               {a.name && !a.code && <span className="text3" style={{ fontSize: 11 }}>No barcode on record — match the asset number</span>}
               <span>{cleanBase(a.base) || '—'}{a.condition ? ` · ${a.condition}` : ''}{a.branding ? ` · ${a.branding}` : ''}</span>
               {a.prep && <span className="f-asset-prep">{a.prep.picked ? '✓' : '○'} Picked {a.prep.rtw ? '✓' : '○'} RTW {a.prep.packed ? '✓' : '○'} Packed</span>}

@@ -116,11 +116,13 @@ export default function FieldTrip() {
       try {
         const names = [...new Set([...(prep || []).map(x => x.selected_asset_name), ...(cases || []).flatMap(x => [x.asset_delivered, x.asset_removed, x.asset_repaired])].filter(Boolean))]
         if (names.length) {
-          const [al, ra] = await Promise.all([
+          const [al, ra, uq] = await Promise.all([
             supabase.from('assets_live').select('name,bar_code,sap_number,local_code,serial_number,product_base').in('name', names),
             supabase.from('coolerco_all_assets').select('asset_number,serial_number,model').in('asset_number', names),
+            supabase.from('coolerco_uat_assets').select('name,bar_code,local_code,serial_number,product_base').in('name', names), // TEST only (070/080)
           ])
-          assets = [...(al.data || []), ...((ra.error ? [] : ra.data) || []).map(x => ({ name: x.asset_number, bar_code: x.asset_number, serial_number: x.serial_number, product_base: x.model }))]
+          assets = [...(al.data || []), ...((ra.error ? [] : ra.data) || []).map(x => ({ name: x.asset_number, bar_code: x.asset_number, local_code: x.serial_number, product_base: x.model })),
+            ...((uq.error ? [] : uq.data) || [])]
         }
       } catch { /* optional */ }
       // Step CoolerCo sent to COM per case (script 079) - COM's own status only arrives with the next COM download
