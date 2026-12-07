@@ -127,7 +127,7 @@ Helpers in `src/lib/helpers.js` (single source: statuses, SLA, case types, `case
 
 ## 6. ▶ Current state (7 Dec 2026)
 
-- **Main / UAT:** everything merged up to 6 Dec 22:55 (COM uploads switch per warehouse). Open branch: `claude/bay-board-filters` (Bay board quick filter by model / condition / branding / status; Test routes filter 🚚 Logistics / 🛠 Repairs + case-type chips; this file split). No script.
+- **Main / UAT:** everything merged up to 7 Dec 12:20 (f4ab4f5): Bay board quick filter, Test routes filters + COM UAT cases under COM, picking scroll fix on tablets + scan inside "Choose a cooler", CLAUDE.md split. Nothing waiting for "merge".
 - **TEST:** every script up to **077** is applied. **Next script number: 078.** Reserved, not written: **074** out-of-stock scenarios A + B, **075** WPT sent as RTMA_router.
 - **Production:** see golden rules. Go-live order (Tiger first, COM pilot later) is in the project doc "START HERE".
 - **Clients:** **Magnum** = COM is master (CoolerCo sends COM import files; never writes to `cases` / `assets_live`). **Tiger, Demo, Demo Foods and any client without its own system** = CoolerCo runs the whole cycle (`coolerco_cases`, register tables `coolerco_outlets / _assets / _asset_models`).
