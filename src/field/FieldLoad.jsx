@@ -65,6 +65,8 @@ export default function LoadTruck({ route, items, loads, driver, started }) {
   const all = picked.length > 0 && done === picked.length
   const [cam, setCam] = useState(false)
   const [last, setLast] = useState(null) // { ok, text }
+  const [target, setTarget] = useState(null) // case_number of the cooler the driver tapped (scan / type that one)
+  const [typed, setTyped] = useState('')
   const gps = useRef(null)
   const [open, setOpen] = useState(!started && !all)
   useEffect(() => { if (all) setOpen(false) }, [all])
@@ -90,21 +92,28 @@ export default function LoadTruck({ route, items, loads, driver, started }) {
     }
     buzz(false)
     const left = picked.filter(i => !loaded[i.case_number] && i.case_number !== item.case_number).length
-    setLast({ ok: true, text: `✅ ${code} loaded · stop ${item.stop.stop_sequence ?? ''} · ${item.stop.point_of_sale || ''}${left ? ` · ${left} to go` : ' · all loaded 🎉'}` })
+    const other = target && target !== item.case_number ? picked.find(i => i.case_number === target) : null
+    setLast({ ok: true, text: `✅ ${code} loaded · stop ${item.stop.stop_sequence ?? ''} · ${item.stop.point_of_sale || ''}${other ? ` (that was stop ${item.stop.stop_sequence ?? ''}'s cooler — stop ${other.stop.stop_sequence ?? ''} is still to load)` : ''}${left ? ` · ${left} to go` : ' · all loaded 🎉'}` })
+    if (!other) setTarget(null)
     save(code, item, how)
   }
-  const startCam = () => { setLast(null); setCam(true); getGps(4000).then(g => { gps.current = g }).catch(() => {}) }
+  const startCam = (forCase = null) => { setLast(null); setTarget(forCase); setCam(true); getGps(4000).then(g => { gps.current = g }).catch(() => {}) }
+  const todo = picked.filter(i => !loaded[i.case_number])
+  const tgt = target ? picked.find(i => i.case_number === target) : null
+  const sendTyped = () => { const t = typed.trim(); if (!t) return; setTyped(''); onScan(t, 'typed') }
 
   return (
     <details className={`f-fold f-load${all ? ' done' : ''}`} open={open} onToggle={e => setOpen(e.target.open)}>
       <summary>🚚 Load truck · <b>{done}/{picked.length}</b> loaded{items.length > picked.length ? ` · ${items.length - picked.length} not picked` : ''}{all ? ' ✅' : ''}</summary>
-      {picked.length > 0 && !all && <button className="btn btn-primary f-scan-big" onClick={startCam}>📷 Scan coolers onto the truck</button>}
+      {picked.length > 0 && !all && <button className="btn btn-primary f-scan-big" onClick={() => startCam()}>📷 Scan coolers onto the truck</button>}
       {last && <div className={`form-msg ${last.ok ? 'ok' : 'err'}`}>{last.text}</div>}
       <div className="f-load-list">
         {items.map(i => {
           const l = loaded[i.case_number]
           return (
-            <div key={i.case_number} className={`f-load-row${l ? ' ok' : !i.picked ? ' warn' : ''}`}>
+            <div key={i.case_number} className={`f-load-row${l ? ' ok' : !i.picked ? ' warn' : ''}${target === i.case_number && !cam ? ' on' : ''}`}
+              role={i.picked && !l ? 'button' : undefined} tabIndex={i.picked && !l ? 0 : undefined}
+              onClick={() => { if (i.picked && !l) { setTarget(target === i.case_number ? null : i.case_number); setTyped(''); setLast(null) } }}>
               <span className="f-load-tick">{l ? '✅' : i.picked ? '⬜' : '⚠️'}</span>
               <div className="f-grow">
                 <b className="mono">{i.code || 'Not picked yet'}</b>
@@ -112,8 +121,15 @@ export default function LoadTruck({ route, items, loads, driver, started }) {
                 {l && <small className="text3">Loaded {fmtTime(l.scanned_at)}{l.pending ? ' · ⏳ waiting to send' : ''}</small>}
                 {!i.picked && <small className="f-asset-warn">The warehouse has not picked a cooler for this stop yet.</small>}
               </div>
-              {i.picked && !l && <button className="btn btn-ghost btn-sm" title="Type the number if the label will not scan"
-                onClick={() => { const t = window.prompt('Type the cooler number on the label'); if (t) onScan(t, 'typed') }}>⌨</button>}
+              {i.picked && !l && <span className="text3" style={{ fontSize: 18 }}>{target === i.case_number ? '▾' : '›'}</span>}
+              {target === i.case_number && !l && !cam && (
+                <div className="f-load-act" onClick={e => e.stopPropagation()}>
+                  <button className="btn btn-primary" onClick={() => startCam(i.case_number)}>📷 Scan this cooler</button>
+                  <form onSubmit={e => { e.preventDefault(); sendTyped() }} style={{ display: 'flex', gap: 6, flex: 1, minWidth: 180 }}>
+                    <input className="field-ctrl" value={typed} onChange={e => setTyped(e.target.value)} placeholder="…or type the number on the label" enterKeyHint="go" autoComplete="off" style={{ flex: 1 }} />
+                    <button className="btn btn-ghost" type="submit">Go</button>
+                  </form>
+                </div>)}
             </div>)
         })}
       </div>
@@ -122,8 +138,20 @@ export default function LoadTruck({ route, items, loads, driver, started }) {
       {cam && (
         <CameraScan continuous onClose={() => setCam(false)} onResult={t => onScan(t, 'camera')}>
           <div style={{ fontSize: 15, fontWeight: 700 }}>🚚 {done}/{picked.length} loaded</div>
+          {tgt && !loaded[tgt.case_number] && <div style={{ marginTop: 4, fontWeight: 600 }}>🎯 Scanning for stop {tgt.stop.stop_sequence ?? ''}: <span className="mono">{tgt.code}</span></div>}
           {last ? <div style={{ color: last.ok ? '#16a34a' : '#dc2626', fontWeight: 600, marginTop: 4 }}>{last.text}</div>
             : <div className="text3" style={{ marginTop: 4 }}>Point the camera at the cooler's barcode.</div>}
+          {!all && todo.length > 0 && <div style={{ marginTop: 6 }}>
+            <div className="text3" style={{ fontSize: 11 }}>Still to load — tap one to look for it:</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 3 }}>
+              {todo.map(i => <button key={i.case_number} type="button" className={`chip-opt${target === i.case_number ? ' on' : ''}`} onClick={() => setTarget(i.case_number)}>
+                {i.stop.stop_sequence ?? '—'} · <span className="mono">{String(i.code || '').slice(-10)}</span></button>)}
+            </div>
+            <form onSubmit={e => { e.preventDefault(); sendTyped() }} style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+              <input className="field-ctrl" value={typed} onChange={e => setTyped(e.target.value)} placeholder="Type a number if the label won't scan" enterKeyHint="go" autoComplete="off" style={{ flex: 1 }} />
+              <button className="btn btn-ghost btn-sm" type="submit">Go</button>
+            </form>
+          </div>}
           {all && <button className="btn btn-primary" style={{ marginTop: 8, width: '100%' }} onClick={() => setCam(false)}>✅ All loaded — close</button>}
         </CameraScan>)}
     </details>

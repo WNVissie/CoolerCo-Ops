@@ -225,3 +225,9 @@
 .f-load-row.warn { border-color: #fcd34d; background: #fffbeb; }
 .f-load-row small { display: block; font-size: 11.5px; }
 .f-load-tick { font-size: 20px; width: 26px; text-align: center; }
+
+/* 🚚 Load truck: tap a cooler to scan or type that one (Wanda 7 Dec) */
+.f-load-row[role=button] { cursor: pointer; flex-wrap: wrap; }
+.f-load-row.on { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.f-load-act { flex-basis: 100%; display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.f-load-act .btn { padding: 10px 12px; }
