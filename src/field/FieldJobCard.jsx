@@ -148,18 +148,18 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
             <div key={a.role} className={`f-jc-asset${m ? ' match-' + m : ''}`}>
               <div className="field-lbl">{R.icon} {ok ? R.done : R.todo}</div>
               <div className="f-row" style={{ gap: 6 }}>
-                <input className="field-ctrl f-grow mono" placeholder="Scan, or type barcode / local code / SAP no" value={codes[a.role] || ''} onChange={e => { setTouched(t => ({ ...t, [a.role]: true })); setCodes(c => ({ ...c, [a.role]: e.target.value })) }} />
+                <input className="field-ctrl f-grow mono" placeholder="Scan, or type the barcode or SAP no" value={codes[a.role] || ''} onChange={e => { setTouched(t => ({ ...t, [a.role]: true })); setCodes(c => ({ ...c, [a.role]: e.target.value })) }} />
                 <button className="btn btn-ghost btn-sm" onClick={() => setCam(a.role)}>📷</button>
               </div>
               {m === 'ok' && <div className="f-jc-match ok">✅ Correct cooler — matches the planned one</div>}
               {m === 'bad' && <div className="f-jc-match bad">⛔ Not the planned cooler — check the barcode before you go on</div>}
-              {a.code && <small className="text3">Planned: <b className="mono">{a.code}</b>{a.local ? <> · Local code <b className="mono">{a.local}</b></> : null}{a.sap ? <> · SAP no <b className="mono">{a.sap}</b></> : null} · {cleanBase(a.base) || '—'}{a.condition ? ` · ${a.condition}` : ''}{a.branding ? ` · ${a.branding}` : ''}</small>}
+              {a.code && <small className="text3">Planned: <b className="mono">{a.code}</b>{(a.local || a.sap) ? <> · SAP no <b className="mono">{a.local || a.sap}</b></> : null} · {cleanBase(a.base) || '—'}{a.condition ? ` · ${a.condition}` : ''}{a.branding ? ` · ${a.branding}` : ''}</small>}
               {!a.code && a.role === 'delivered' && <small className="f-asset-warn">⚠ Not picked in the warehouse — requested {cleanBase(a.base) || 'model unknown'}</small>}
               {f?.loading && <small className="text3">🔎 Looking up the asset…</small>}
               {f && !f.loading && x && (
                 <div className={`f-jc-detail ${differs ? 'warn' : ''}`}>
                   <b>{cleanBase(x.product_base) || '—'}</b>
-                  <span>Barcode <b className="mono">{x.bar_code || '—'}</b> · Local code <b className="mono">{x.local_code || '—'}</b>{x.sap_number ? <> · SAP no <b className="mono">{x.sap_number}</b></> : null}</span>
+                  <span>Barcode <b className="mono">{x.bar_code || '—'}</b> · SAP no <b className="mono">{x.local_code || x.sap_number || '—'}</b></span>
                   <span>{x.condition || '—'}{x.brand_hierarchy ? ` · ${x.brand_hierarchy}` : ''}{x.asset_status ? ` · ${x.asset_status}` : ''}</span>
                   <span>📍 {where(x) || '—'}{f.source === 'phone' ? ' · from the list saved on this phone' : ''}</span>
                 </div>

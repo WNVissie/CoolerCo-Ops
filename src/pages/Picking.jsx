@@ -278,7 +278,7 @@ function MagnumPicking({ field, switcher, onOther }) {
                         {l.selected_asset ? <>
                           <div className="pick-codes">
                             <div><span className="text3">Barcode</span> <b className="mono">{l.selected_bar_code || '—'}</b></div>
-                            <div><span className="text3">Local code</span> <b className="mono">{l.selected_local_code || '—'}</b></div>
+                            <div><span className="text3">SAP no</span> <b className="mono">{l.selected_local_code || '—'}</b></div>
                             {l.selected_asset && l.selected_asset !== l.selected_bar_code && <div className="text3 mono" style={{ fontSize: 10 }}>{l.selected_asset}</div>}
                           </div>
                           <div className="text3 trunc" style={{ maxWidth: 190, fontSize: 10.5 }}>{l.selected_variant || l.selected_base}</div>
@@ -449,7 +449,7 @@ function Candidates({ line, onClose, onDone, onChanged }) {
         ) : list.map((c, i) => (
           <div key={c.asset} className="pick-cand">
             <div style={{ minWidth: 0 }}>
-              <div className="pick-codes"><span className="text3">Barcode</span> <b className="mono">{c.bar_code || '—'}</b> <span className="text3" style={{ marginLeft: 6 }}>Local code</span> <b className="mono">{c.local_code || '—'}</b>{i === 0 && !c.upgrade_new && c.same_condition ? <span className="tag tag-green" style={{ marginLeft: 6 }}>Best match</span> : null}</div>
+              <div className="pick-codes"><span className="text3">Barcode</span> <b className="mono">{c.bar_code || '—'}</b> <span className="text3" style={{ marginLeft: 6 }}>SAP no</span> <b className="mono">{c.local_code || '—'}</b>{i === 0 && !c.upgrade_new && c.same_condition ? <span className="tag tag-green" style={{ marginLeft: 6 }}>Best match</span> : null}</div>
               <div className="text3 trunc" style={{ fontSize: 10.5 }}>{c.product_variant || c.product_base}{c.area ? ` · 📍 ${c.area}` : ''}</div>
               <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 2 }}>
                 <span className={`tag tag-${condColor(c.condition)}`}>{c.condition}</span>

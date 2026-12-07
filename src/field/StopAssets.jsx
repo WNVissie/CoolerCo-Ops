@@ -73,7 +73,7 @@ export default function StopAssets({ stop, prep, kase, assets }) {
               {a.code ? <b className="mono">{a.code}</b>
                 : a.name ? <b className="mono" style={{ fontSize: 12 }}>{a.name}</b>
                 : <b className="text3">{a.role === 'delivered' ? 'Not picked yet' : 'No barcode on the stop'}</b>}
-              {(a.local || a.sap) && <span className="f-asset-sap">{a.local ? <>Local code <b className="mono">{a.local}</b></> : null}{a.local && a.sap ? ' · ' : ''}{a.sap ? <>SAP no <b className="mono">{a.sap}</b></> : null}</span>}
+              {(a.local || a.sap) && <span className="f-asset-sap">SAP no <b className="mono">{a.local || a.sap}</b></span>}
               {a.name && !a.code && <span className="text3" style={{ fontSize: 11 }}>No barcode on record — match the asset number</span>}
               <span>{cleanBase(a.base) || '—'}{a.condition ? ` · ${a.condition}` : ''}{a.branding ? ` · ${a.branding}` : ''}</span>
               {a.prep && <span className="f-asset-prep">{a.prep.picked ? '✓' : '○'} Picked {a.prep.rtw ? '✓' : '○'} RTW {a.prep.packed ? '✓' : '○'} Packed</span>}
@@ -86,11 +86,11 @@ export default function StopAssets({ stop, prep, kase, assets }) {
             </div>
             <div className="f-asset-btns">
               <button className="btn btn-ghost btn-sm f-asset-scan" disabled={busy === a.role} onClick={() => setCam(a)}>{busy === a.role ? '…' : ck ? '📷 Again' : '📷 Check'}</button>
-              <button className="btn btn-ghost btn-sm" title="No barcode to scan? Type the barcode, local code or SAP no" onClick={() => { setTyping(typing === a.role ? null : a.role); setTyped('') }}>⌨ Type</button>
+              <button className="btn btn-ghost btn-sm" title="No barcode to scan? Type the barcode or SAP no" onClick={() => { setTyping(typing === a.role ? null : a.role); setTyped('') }}>⌨ Type</button>
             </div>
             {typing === a.role && (
               <form className="f-asset-type" onSubmit={e => { e.preventDefault(); const t = typed.trim(); if (!t) return; setTyping(null); setTyped(''); check(a, t) }}>
-                <input className="field-ctrl" autoFocus value={typed} onChange={e => setTyped(e.target.value)} placeholder="Barcode, local code or SAP no" enterKeyHint="go" autoComplete="off" />
+                <input className="field-ctrl" autoFocus value={typed} onChange={e => setTyped(e.target.value)} placeholder="Barcode or SAP no" enterKeyHint="go" autoComplete="off" />
                 <button className="btn btn-primary btn-sm" type="submit">Check</button>
               </form>)}
           </div>
