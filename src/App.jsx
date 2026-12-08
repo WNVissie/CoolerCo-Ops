@@ -27,6 +27,7 @@ const Picking = lazyPage(() => import('./pages/Picking'))
 const Routes_ = lazyPage(() => import('./pages/Routes'))
 const AssetStock = lazyPage(() => import('./pages/AssetStock'))
 const LocationCheck = lazyPage(() => import('./pages/LocationCheck'))
+const StockRecon = lazyPage(() => import('./pages/StockRecon')) // 🧾 Magnum stock recon CoolerCo vs COM (085)
 const Setup = lazyPage(() => import('./pages/Setup'))
 const Users = lazyPage(() => import('./pages/Users'))
 const CaseNew = lazyPage(() => import('./pages/CaseNew'))
@@ -106,6 +107,7 @@ export default function App() {
               <Route path="/routes" element={<Routes_ />} />
               <Route path="/stock" element={<AssetStock />} />
               <Route path="/stock/check" element={<LocationCheck />} />
+              <Route path="/stock/recon" element={<StockRecon />} />
               <Route path="/setup" element={<Setup />} />
               <Route path="/users" element={<Users />} />
               <Route path="/catalogue" element={<Catalogue />} />

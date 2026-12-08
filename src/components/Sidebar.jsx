@@ -31,6 +31,7 @@ const NAV = [
   { section: 'Stock', icon: '🧊', items: [
     { to: '/stock',         icon: '🧊', label: 'Asset Stock' },
     { to: '/stock/check',   icon: '🧭', label: 'Location Check', magnum: true },
+    { to: '/stock/recon',   icon: '🧾', label: 'Stock recon (COM)', magnum: true },
     { href: 'https://smartsparesrtma.netlify.app/', icon: '🔩', label: 'Spares (SmartSpares)' },
   ] },
   { section: 'WMS', icon: '🏬', items: [
