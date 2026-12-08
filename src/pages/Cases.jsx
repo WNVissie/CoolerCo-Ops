@@ -48,6 +48,8 @@ function buildQuery(form) {
 }
 
 function CasesCom({ clientBar }) {
+  const [uatHits, setUatHits] = useState([])
+  const goUat = useNavigate()
   const [params, setParams] = useSearchParams()
   const [form, setForm] = useState(() => {
     const a = params.get('asset'), c = params.get('case'), pos = params.get('pos')
@@ -81,6 +83,14 @@ function CasesCom({ clientBar }) {
     const { rows, count, error } = await searchCases(query, { limit: PS, offset: page * PS })
     if (error) setMsg({ type: 'err', text: error.message })
     setRows(rows); setCount(count); setLoading(false)
+    // COM UAT test cases (UAT-CAS-...) live in the combined list, not in the COM cases copy: offer them when nothing is found
+    setUatHits([])
+    const term = (query?.caseNumber || '').trim()
+    if (!error && !count && term) {
+      const { data } = await supabase.from('coolerco_all_cases').select('case_number,case_type,status_reason')
+        .ilike('case_number', `UAT-%${term.replace(/^UAT-/i, '')}%`).limit(10)
+      setUatHits(data || [])
+    }
     if (openFromLink.current && rows.length) {
       setSelected(rows.find(r => r.case_number === openFromLink.current) || rows[0])
       openFromLink.current = null
@@ -241,6 +251,13 @@ function CasesCom({ clientBar }) {
             <span className="card-count">{num(count)} cases</span>
             <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={startExport} disabled={!count}>⬇ Excel</button>
           </div>
+          {uatHits.length > 0 && (
+            <div className="form-msg" style={{ margin: 8 }}>
+              🧪 Found in the COM UAT test cases:{' '}
+              {uatHits.map(h => <button key={h.case_number} className="btn btn-ghost btn-sm" style={{ marginRight: 4 }}
+                onClick={() => goUat(`/cases?client=ALL&case=${encodeURIComponent(h.case_number)}`)}>{h.case_number} · {h.case_type} · {h.status_reason}</button>)}
+            </div>
+          )}
           <DataTable cols={COLS} rows={rows} count={count} page={page} setPage={setPage} onRowClick={setSelected} loading={loading} />
         </div>
       </div>
