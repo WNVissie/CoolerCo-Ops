@@ -270,7 +270,7 @@ function Workshop({ wh, onChange, setMsg }) {
       {list?.length > 0 && <>
         <div className="table-wrap"><table className="tbl"><thead><tr><th /><th>Case</th><th>Type</th><th>COM status</th><th>Asset</th><th>Already queued</th></tr></thead><tbody>
           {list.map(c => <tr key={c.case_number}>
-            <td><input type="checkbox" disabled={!!c.queued || c.status_reason === 'In Service'} checked={sel.includes(c.case_number)} onChange={() => setSel(s => (s.includes(c.case_number) ? s.filter(x => x !== c.case_number) : [...s, c.case_number]))} /></td>
+            <td><input type="checkbox" disabled={/WITHIN PROPOSED TIME/.test(c.queued || '') || c.status_reason === 'In Service'} title={c.queued && !/WITHIN PROPOSED TIME/.test(c.queued) ? 'The job card is in, but COM has no WPT yet: queue it first' : undefined} checked={sel.includes(c.case_number)} onChange={() => setSel(s => (s.includes(c.case_number) ? s.filter(x => x !== c.case_number) : [...s, c.case_number]))} /></td>
             <td className="mono">{c.case_number}</td><td>{c.case_type}</td><td>{c.status_reason}</td><td className="mono" style={{ fontSize: 11 }}>{c.asset}</td><td style={{ fontSize: 11 }}>{c.queued}</td>
           </tr>)}
         </tbody></table></div>
