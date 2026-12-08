@@ -24,6 +24,10 @@ export default function ComUpdates() {
   const [tab, setTab] = useState('uploads')
   const [missing, setMissing] = useState(false)
   const [missing063, setMissing063] = useState(false)
+  // stable handlers: an inline () => … was a new function on every re-render of this page (e.g. the menu badge refresh),
+  // which re-ran the lists' load() and cleared the ticked lines in To send
+  const onMissing = useCallback(() => setMissing(true), [])
+  const onMissing063 = useCallback(() => setMissing063(true), [])
   const access = useAccess()
   if (access.ready && (!access.magnum || !access.office)) return (
     <>
@@ -40,14 +44,14 @@ export default function ComUpdates() {
         </div>
         {missing && <div className="form-msg warn">This screen needs database script 038 — not applied on this database yet.</div>}
         {missing063 && (tab === 'uploads' || tab === 'users') && <div className="form-msg warn">This tab needs database script 063 (COM uploads) — not applied on this database yet. The other tabs still work.</div>}
-        {!missing && !missing063 && tab === 'uploads' && <ComUploads onMissing={() => setMissing063(true)} />}
-        {!missing && !missing063 && tab === 'users' && <ComUsers onMissing={() => setMissing063(true)} />}
-        {!missing && tab === 'send' && <Queue status="to_send" onMissing={() => setMissing(true)} />}
-        {!missing && tab === 'exported' && <Queue status="exported" onMissing={() => setMissing(true)} />}
-        {!missing && tab === 'check' && <AppVsCom onMissing={() => setMissing(true)} />}
-        {!missing && tab === 'history' && <History onMissing={() => setMissing(true)} />}
-        {!missing && tab === 'rules' && <Rules onMissing={() => setMissing(true)} />}
-        {!missing && tab === 'log' && <EngineLog onMissing={() => setMissing(true)} />}
+        {!missing && !missing063 && tab === 'uploads' && <ComUploads onMissing={onMissing063} />}
+        {!missing && !missing063 && tab === 'users' && <ComUsers onMissing={onMissing063} />}
+        {!missing && tab === 'send' && <Queue status="to_send" onMissing={onMissing} />}
+        {!missing && tab === 'exported' && <Queue status="exported" onMissing={onMissing} />}
+        {!missing && tab === 'check' && <AppVsCom onMissing={onMissing} />}
+        {!missing && tab === 'history' && <History onMissing={onMissing} />}
+        {!missing && tab === 'rules' && <Rules onMissing={onMissing} />}
+        {!missing && tab === 'log' && <EngineLog onMissing={onMissing} />}
       </div>
     </>
   )
