@@ -200,6 +200,7 @@ export default function ComUploads({ onMissing }) {
 
         {files.length > 0 && <button className="btn btn-primary" disabled={busy} onClick={build}>{busy ? 'Building…' : `⬇ Build ${files.length} file(s) for COM`}</button>}
         {kind === 'routing_picking' && <CaseUpdatesSent setMsg={setMsg} onChange={load} />}
+        {(kind === 'daily' || kind === 'workshop') && <RepairsSent setMsg={setMsg} onChange={load} />}
         {kind === 'routing_picking' && <div className="text3" style={{ fontSize: 11, marginTop: 6 }}>Order proven in COM UAT: WITHIN PROPOSED TIME (→ In Service) · case update with Router To + the picked asset · ASSET PICKED (COM refuses it before the asset is on the case) · then TO REPAIR / SERVICE COMPLETE. Each waits until the one before is ✓ Done in COM.</div>}
         {(kind === 'workshop' || kind === 'daily') && <div className="text3" style={{ fontSize: 11, marginTop: 6 }}>COM needs the repairs on the case before SERVICE COMPLETE: the repair file goes first; SERVICE COMPLETE follows in the next file once the repairs are ✓ Done in COM.</div>}
 
@@ -276,6 +277,32 @@ function Workshop({ wh, onChange, setMsg }) {
         <button className="btn btn-primary btn-sm" disabled={!sel.length} onClick={queue}>✅ Queue WPT for {sel.length}</button>
       </>}
     </div>}
+  </div>
+}
+
+// Case Repair lines sent to COM, waiting for ✓ Done in COM (the case's next step waits for them)
+function RepairsSent({ setMsg, onChange }) {
+  const [list, setList] = useState([])
+  const [sel, setSel] = useState([])
+  const load = useCallback(() => {
+    supabase.from('coolerco_com_case_repairs').select('id,case_number,case_type,repair_name,asset_ref,export_batch').eq('status', 'exported').order('case_number').limit(500)
+      .then(({ data }) => { setList(data || []); setSel([]) })
+  }, [])
+  useEffect(() => { load() }, [load])
+  if (!list.length) return null
+  const mark = async to => {
+    const { data, error } = await supabase.rpc('coolerco_com_repairs_mark', { p_ids: sel, p_status: to, p_batch: null })
+    setMsg(error ? { t: 'err', s: error.message } : { t: 'ok', s: to === 'done' ? `✓ ${data} repair(s) Done in COM — the case's next step can go now.` : `↩ ${data} repair(s) back to send.` })
+    load(); onChange()
+  }
+  return <div style={{ border: '1px dashed var(--border)', borderRadius: 8, padding: 8, margin: '8px 0' }}>
+    <b style={{ fontSize: 12.5 }}>🛠 Repairs sent — tick when COM shows the repair on the case (Repairs tab)</b>
+    <div className="table-wrap" style={{ marginTop: 6 }}><table className="tbl"><thead><tr><th><input type="checkbox" checked={sel.length === list.length} onChange={e => setSel(e.target.checked ? list.map(x => x.id) : [])} /></th><th>Case</th><th>Type</th><th>Repair</th><th>Asset</th><th>Batch</th></tr></thead><tbody>
+      {list.map(x => <tr key={x.id}><td><input type="checkbox" checked={sel.includes(x.id)} onChange={() => setSel(s => (s.includes(x.id) ? s.filter(c => c !== x.id) : [...s, x.id]))} /></td>
+        <td className="mono">{x.case_number}</td><td>{x.case_type}</td><td>{x.repair_name}</td><td className="mono" style={{ fontSize: 11 }}>{x.asset_ref}</td><td className="mono" style={{ fontSize: 11 }}>{x.export_batch}</td></tr>)}
+    </tbody></table></div>
+    <button className="btn btn-primary btn-sm" disabled={!sel.length} onClick={() => mark('done')}>✓ Done in COM</button>{' '}
+    <button className="btn btn-ghost btn-sm" disabled={!sel.length} onClick={() => mark('to_send')}>↩ Back to send</button>
   </div>
 }
 
