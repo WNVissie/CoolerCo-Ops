@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 
 // ✅ Close a case from the office — when the driver's phone is down, broken or out of data.
@@ -31,6 +31,25 @@ export default function CaseOfficeClose({ opts, onDone, onCancel }) {
   const [at, setAt] = useState(localNow)
   const [repair, setRepair] = useState('')
   const [busy, setBusy] = useState(false)
+  // fault / repairs / spares for repair cases (script 081 lists: coolerco_job_codes + SmartSpares spare_items)
+  const isRepairCase = /repair|decal/i.test(opts.case_type || '')
+  const [codes, setCodes] = useState([])
+  const [spareList, setSpareList] = useState([])
+  const [fault, setFault] = useState('')
+  const [repairSel, setRepairSel] = useState([])
+  const [spares, setSpares] = useState([])
+  useEffect(() => {
+    if (!isRepairCase) return
+    supabase.from('coolerco_job_codes').select('client_code,kind,code,name,com_repair_name').eq('active', true).order('sort_order').then(({ data }) => setCodes(data || []))
+    supabase.from('spare_items').select('id,item_code,description,unit_of_measure').eq('is_active', true).order('description').then(({ data }) => setSpareList(data || []))
+  }, [isRepairCase])
+  const client = opts.com ? 'MAGNUM' : opts.client_code
+  const mine = c => (client ? c.client_code === client : c.client_code !== 'MAGNUM')
+  const faults = codes.filter(c => mine(c) && c.kind === 'fault')
+  const repairCodes = codes.filter(c => mine(c) && c.kind === 'repair')
+  const chosenRepairs = repairSel.map(k => repairCodes.find(c => c.code === k)).filter(Boolean)
+  const faultRow = faults.find(f => f.code === fault)
+  const spareText = spares.filter(x => x.name).map(x => `${Number(x.qty) || 1}x ${x.name}`).join(', ')
   const [err, setErr] = useState(null)
   const done = opts.outcomes.filter(o => o.kind === 'done'), notDone = opts.outcomes.filter(o => o.kind === 'not_done')
   const chosen = opts.outcomes.find(o => o.key === res)
@@ -38,16 +57,30 @@ export default function CaseOfficeClose({ opts, onDone, onCancel }) {
   const needDeliv = showDeliv && !opts.asset_delivered
   const needRem = (res === 'completed' || res === 'collected_only') && opts.needs_removed
   const needRepair = opts.com && res === 'completed' && opts.needs_repair
+  const showWork = isRepairCase && chosen?.kind === 'done'
+  const useLists = showWork && repairCodes.length > 0   // without script 081 the free-text box stays
 
   async function save() {
+    if (useLists && needRepair && !chosenRepairs.some(r => r.com_repair_name)) return setErr('Choose at least one repair that is linked to COM.')
     setBusy(true); setErr(null)
+    const workText = showWork ? [faultRow && `Fault: ${faultRow.name}`, chosenRepairs.length && `Repairs: ${chosenRepairs.map(r => r.name).join('; ')}`, spareText && `Spares: ${spareText}`].filter(Boolean).join(' - ') : ''
+    const fullNote = [note.trim(), workText].filter(Boolean).join(' | ') || null
+    // COM: the Case Repair lines go on the queue first (COM needs them before SERVICE COMPLETE)
+    if (opts.com && useLists && res === 'completed') {
+      for (const r of chosenRepairs.filter(x => x.com_repair_name)) {
+        const { error } = await supabase.rpc('coolerco_com_repair_save', { p_id: null, p_case: opts.case, p: {
+          repair_name: r.com_repair_name, repair_code: r.code, fault_code: faultRow?.code || null, fault_name: faultRow?.name || null,
+          notes: [r.name, spareText && `Spares: ${spareText}`].filter(Boolean).join(' - ') } })
+        if (error) { setBusy(false); return setErr(error.message) }
+      }
+    }
     const args = {
-      p_case: opts.case, p_result: res, p_why: why, p_note: note || null,
+      p_case: opts.case, p_result: res, p_why: why, p_note: fullNote,
       p_delivered: needDeliv ? deliv.trim() || null : null, p_removed: needRem && rem.trim() !== (opts.asset_removed || '') ? rem.trim() || null : null,
       p_at: at ? new Date(at).toISOString() : null,
     }
     const { data, error } = opts.com
-      ? await supabase.rpc('coolerco_com_office_close', { ...args, p_repair: needRepair ? repair.trim() || null : null })
+      ? await supabase.rpc('coolerco_com_office_close', { ...args, p_repair: needRepair && !useLists ? repair.trim() || null : null })
       : await supabase.rpc('coolerco_case_office_close', args)
     setBusy(false)
     if (error) return setErr(error.message)
@@ -78,7 +111,40 @@ export default function CaseOfficeClose({ opts, onDone, onCancel }) {
         {showDeliv && (opts.asset_delivered
           ? <div style={{ fontSize: 11, marginTop: 6 }}>📦 Delivered cooler: <b className="mono">{opts.asset_delivered}</b> (picked)</div>
           : <input className="field-ctrl" style={{ width: '100%', marginTop: 6 }} value={deliv} onChange={e => setDeliv(e.target.value)} placeholder={`📦 Delivered cooler no. (asked: ${opts.requested_model || 'any model'})`} />)}
-        {needRepair && <input className="field-ctrl" style={{ width: '100%', marginTop: 6 }} value={repair} onChange={e => setRepair(e.target.value)} placeholder="🛠 What was repaired? (COM repair name, e.g. Replaced thermostat)" />}
+        {needRepair && !useLists && <input className="field-ctrl" style={{ width: '100%', marginTop: 6 }} value={repair} onChange={e => setRepair(e.target.value)} placeholder="🛠 What was repaired? (COM repair name, e.g. Replaced thermostat)" />}
+        {useLists && (
+          <div style={{ marginTop: 6 }}>
+            <div style={{ fontSize: 11, fontWeight: 600, margin: '4px 0' }}>Fault found</div>
+            <select className="field-ctrl" style={{ width: '100%' }} value={fault} onChange={e => setFault(e.target.value)}>
+              <option value="">— choose the fault —</option>
+              {faults.map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
+            </select>
+            <div style={{ fontSize: 11, fontWeight: 600, margin: '8px 0 4px' }}>🛠 Repairs done{needRepair ? ' (at least one — COM needs it before SERVICE COMPLETE)' : ''}</div>
+            {chosenRepairs.map(r => (
+              <div key={r.code} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, marginBottom: 4 }}>
+                <span style={{ flex: 1 }}>🔧 {r.name}{opts.com && !r.com_repair_name && <span className="text3" style={{ fontSize: 10.5 }}> · not linked to COM, not sent</span>}</span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRepairSel(s => s.filter(c => c !== r.code))}>✕</button>
+              </div>
+            ))}
+            <select className="field-ctrl" style={{ width: '100%' }} value="" onChange={e => e.target.value && setRepairSel(s => s.includes(e.target.value) ? s : [...s, e.target.value])}>
+              <option value="">＋ Add a repair…</option>
+              {repairCodes.filter(c => !repairSel.includes(c.code)).map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
+            </select>
+            <div style={{ fontSize: 11, fontWeight: 600, margin: '8px 0 4px' }}>Spares used</div>
+            {spares.map((x, i) => (
+              <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
+                <select className="field-ctrl" style={{ flex: 1 }} value={x.id || ''} onChange={e => { const it = spareList.find(y => y.id === e.target.value); setSpares(s => s.map((y, j) => j === i ? { ...y, id: it?.id || null, name: it?.description || '' } : y)) }}>
+                  <option value="">— choose a spare —</option>
+                  {spareList.map(it => <option key={it.id} value={it.id}>{it.description}{it.unit_of_measure ? ` (${it.unit_of_measure})` : ''}</option>)}
+                </select>
+                <input className="field-ctrl" style={{ width: 60 }} inputMode="numeric" value={x.qty} onChange={e => setSpares(s => s.map((y, j) => j === i ? { ...y, qty: e.target.value } : y))} />
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSpares(s => s.filter((_, j) => j !== i))}>✕</button>
+              </div>
+            ))}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSpares(s => [...s, { id: null, name: '', qty: 1 }])}>＋ Add spare</button>
+            <div className="text3" style={{ fontSize: 10.5, marginTop: 4 }}>The fault stays in CoolerCo (not sent to COM). Spares are saved in the case note.</div>
+          </div>
+        )}
         {needRem && <input className="field-ctrl" style={{ width: '100%', marginTop: 6 }} value={rem} onChange={e => setRem(e.target.value.toUpperCase())} placeholder="↩️ Collected cooler no." />}
         <div style={{ fontSize: 11, fontWeight: 600, margin: '8px 0 4px' }}>Why is the office closing it?</div>
         <div className="chip-row">
