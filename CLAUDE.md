@@ -1,6 +1,6 @@
 # CoolerCo-Ops — Project Overview & Hand-over
 
-**Last updated:** 2026-12-07 · **Repo:** https://github.com/WNVissie/CoolerCo-Ops (branch `main`)
+**Last updated:** 2026-12-08 · **Repo:** https://github.com/WNVissie/CoolerCo-Ops (branch `main`)
 **Stack:** React 18 + Vite 5 · React Router v6 · Supabase JS v2 · Netlify · SheetJS (lazy, export only)
 **Owner:** Wanda (SMART Project Partners). Explain in plain language, simple modern UI, icons, collapsible sections, small fonts, responsive, parallel + lazy loading, say whether server or browser is better.
 
@@ -125,7 +125,7 @@ Helpers in `src/lib/helpers.js` (single source: statuses, SLA, case types, `case
 
 ---
 
-## 6. ▶ Current state (7 Dec 2026)
+## 6. ▶ Current state (8 Dec 2026)
 
 - **Main / UAT:** everything merged up to 7 Dec 14:40 incl. `claude/picking-tidy` (picking routes ⊕ expand / ⊖ collapse, remembered per device; picked cooler shows Barcode + Local code side by side, also in Choose a cooler; 🚚 Load truck: tap a cooler → 📷 Scan this cooler or type it, camera shows the coolers still to load (tap one to target it) + a type box).
 - **Merged 7 Dec 15:35:** `claude/trip-barcodes` — trip sheet + job card show each cooler's **barcode + SAP no** (from `assets_live` by AST no), not the AST number; 📷 Check accepts barcode, SAP no or AST; stop header shows address + contact; status tag + line from the last COM step (079); job card finds COM UAT coolers (`coolerco_uat_assets`) and turns green (correct cooler) or red + buzz (not the planned cooler) after a scan or typing; trip card 📷 Check + ⌨ Type (barcode, local code or SAP no) for coolers without a barcode label; Gauteng WH pin fixed in the app. UAT coolers have no barcode loaded yet: 079 (TEST only) will add barcode / local code / serial to `coolerco_uat_assets` once Wanda sends a COM UAT export with those columns.
