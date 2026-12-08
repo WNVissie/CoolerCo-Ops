@@ -163,7 +163,8 @@ export default function CaseActions({ caseNumber, onChanged }) {
         </div>
       )}
       {msg && <div className={`form-msg ${msg.bad ? 'error' : 'success'}`} style={{ marginTop: 4 }}>{msg.t}</div>}
-      <CaseStore caseNumber={a.case_number} />
+      {/* a workshop repair is at the workshop, not at a store: no store details to show or update */}
+      {!/^(repair at workshop|decal @wh)$/i.test(a.case_type || opts?.case_type || '') && <CaseStore caseNumber={a.case_number} />}
     </div>
   )
 }

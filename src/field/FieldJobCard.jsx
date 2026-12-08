@@ -23,10 +23,14 @@ const where = a => (a?.asset_location === 'Location' ? 'At a store' : (a?.assign
 // kept for older callers
 export const findAsset = async code => (await lookupAsset(code)).asset
 
-export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, assets, onDone, onCancel }) {
+// workshop = true: a workshop repair (script 083) - no stop, no customer / signature; closure reasons come from the
+// case rules of its case type (outcomes: [{ key, kind, label }]) instead of the POS service results.
+export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, assets, onDone, onCancel, workshop = false, outcomes = null }) {
   const planned = plannedAssets(stop, prep, kase, assets || {})
   const isRepair = /repair|decal/i.test(stop.case_type || '')
-  const results = SERVICE_RESULTS.filter(r => !r.repairOnly || isRepair)
+  const results = workshop && outcomes
+    ? outcomes.map(o => ({ code: o.kind === 'done' ? 'service_completed' : o.key, label: o.label, icon: o.kind === 'done' ? '✅' : '⚠️', reason: o.key, ws: true }))
+    : SERVICE_RESULTS.filter(r => !r.repairOnly || isRepair)
   const [result, setResult] = useState(mode === 'not_completed' ? '' : 'service_completed')
   const [notes, setNotes] = useState('')
   const [repairWork, setRepairWork] = useState('')
@@ -138,11 +142,11 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
     if (ok && isRepair && hasCodes && !chosenRepairs.length) return setErr('Choose at least one repair done.')
     if (ok && isRepair && !hasCodes && !repairWork.trim()) return setErr('Describe the repair work done.')
     if (ok && photos.length < 2) return setErr('Successful service needs two photos.')
-    if (ok && !sig && !noSign.trim()) return setErr('Get the customer to sign, or type why they would not sign.')
+    if (ok && !workshop && !sig && !noSign.trim()) return setErr('Get the customer to sign, or type why they would not sign.')
     setBusy(true)
     try {
-      const rs = SERVICE_RESULTS.find(r => r.code === result)
-      const reasonCode = ok ? null : v032 ? rs.reason : (rs.old || rs.reason)
+      const rs = results.find(r => r.code === result) || SERVICE_RESULTS.find(r => r.code === result)
+      const reasonCode = ok ? null : rs.ws ? rs.reason : v032 ? rs.reason : (rs.old || rs.reason)
       const sp = spares.filter(x => x.name.trim()).map(x => ({ ...(x.id ? { spare_item_id: x.id, item_code: x.code } : {}), name: x.name.trim(), qty: Number(x.qty) || 1 }))
       const f = faults.find(x => x.code === fault)
       const repairText = [chosenRepairs.map(r => r.name).join('; '), repairWork.trim()].filter(Boolean).join(' - ')
@@ -284,10 +288,12 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
           </>
         )}
 
+        {!workshop && <>
         <div className="field-lbl" style={{ marginTop: 10 }}>Customer name</div>
         <input className="field-ctrl" placeholder="Name" value={name} onChange={e => setName(e.target.value)} />
         <input className="field-ctrl" style={{ marginTop: 6 }} inputMode="tel" placeholder="Contact number" value={phone} onChange={e => setPhone(e.target.value)} />
         <label className="f-check"><input type="checkbox" checked={other} onChange={e => setOther(e.target.checked)} /> Someone other than the store contact</label>
+        </>}
 
         <div className="field-lbl" style={{ marginTop: 10 }}>Photos ({photos.length}/3){ok ? ' — two needed' : ''}</div>
         <div className="f-row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -295,7 +301,7 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
           {photos.length < 3 && <label className="btn btn-ghost btn-sm">📷 Add<input type="file" accept="image/*" capture="environment" hidden onChange={addPhoto} /></label>}
         </div>
 
-        {ok && (
+        {ok && !workshop && (
           <>
             <div className="field-lbl" style={{ marginTop: 10 }}>Customer signature</div>
             <SignaturePad onChange={setSig} />
@@ -307,7 +313,7 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
         {err && <div className="form-msg err" style={{ marginTop: 8 }}>{err}</div>}
         <button className="btn btn-primary" style={{ width: '100%', marginTop: 12, minHeight: 46 }} onClick={save} disabled={busy}>{busy ? 'Saving…' : '💾 Save job card'}</button>
         <p className="text3" style={{ fontSize: 11, textAlign: 'center', marginTop: 6 }}>
-          {ok ? 'Successful service needs two photos and a signature, or the reason the customer would not sign.' : 'Unsuccessful outcomes need a note and are not marked Completed.'} Saved on the phone first, sent when there is signal.
+          {ok && workshop ? 'A finished repair needs two photos.' : ok ? 'Successful service needs two photos and a signature, or the reason the customer would not sign.' : 'Unsuccessful outcomes need a note and are not marked Completed.'} Saved on the phone first, sent when there is signal.
         </p>
       </div>
       {cam && <CameraScan onClose={() => setCam(null)} onResult={t => { const r = cam; setCam(null); doScan(r, codeCandidates(t)[0] || t) }} />}

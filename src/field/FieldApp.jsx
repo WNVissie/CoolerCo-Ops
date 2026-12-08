@@ -17,11 +17,12 @@ const FieldTrip = lazy(() => import('./FieldTrip'))
 const FieldCases = lazy(() => import('./FieldCases'))
 const FieldBoard = lazy(() => import('./FieldBoard'))
 const FieldAudit = lazy(() => import('./FieldAudit'))
+const FieldWorkshop = lazy(() => import('./FieldWorkshop')) // 🛠 workshop repairs (083)
 const Picking = lazy(() => import('../pages/Picking')) // 📦 warehouse picking on the phone (same board as the staff app)
 const TABS = [['home', '🏠', 'Home'], ['board', '⭐', 'My board'], ['trip', '🚚', 'My trip'], ['scan', '📷', 'Scan'], ['cases', '📋', 'Cases']]
 const TITLES = { pick: '📦 Picking', audit: '🔍 Audit', board: '⭐ My board', trip: '🚚 My trip', scan: '📷 Scan', cases: '📋 Case status' }
 
-const tabFromPath = () => (window.location.pathname.match(/^\/field\/(home|board|trip|scan|cases|audit|pick)/) || [])[1]
+const tabFromPath = () => (window.location.pathname.match(/^\/field\/(home|board|trip|scan|cases|audit|pick|workshop)/) || [])[1]
 
 export default function FieldApp() {
   const [session, setSession] = useState(undefined)
@@ -109,6 +110,7 @@ export default function FieldApp() {
             {tab === 'trip' && <FieldTrip />}
             {tab === 'cases' && <FieldCases />}
             {tab === 'audit' && <FieldAudit />}
+            {tab === 'workshop' && <FieldWorkshop />}
             {tab === 'pick' && <Picking field />}
           </Suspense>
         </main>
@@ -139,6 +141,7 @@ function FieldHome({ go, waiting, user, newVersion }) {
     ['trip', '🚚', 'My trip', profile?.slot ? "Your routes for today" : driver ? `${driver.display} · today's stops` : "Today's route, stops and case status"],
     ['scan', '📷', 'Scan assets', waiting ? `⏳ ${waiting} waiting to send` : 'QR or barcode · works without signal'],
     ['cases', '📋', 'Case status', 'Look up a case, store or asset'],
+    ...(profile?.slot?.type === 'technician' || access.office || access.pick ? [['workshop', '🛠', 'Workshop repairs', 'Repairs at the workshop · job card with fault, repairs and spares']] : []),
     ...(auditDays ? [['audit', '🔍', 'Asset audit', `${auditDays} audit day${auditDays > 1 ? 's' : ''} planned for you · scan every cooler at the store`]] : []),
   ]
   return (

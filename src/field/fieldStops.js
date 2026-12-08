@@ -158,7 +158,8 @@ export async function saveJobCard(stop, driver, card, photos, signature) {
     latitude: gps?.lat ?? null, longitude: gps?.lng ?? null, ...card,
   }
   await queueAdd({ type: 'job_card', row, photos: files })
-  await recordTap(stop, driver, card.outcome, { reason_code: card.reason_code, note: card.work_done, at: now })
+  if (stop.id) await recordTap(stop, driver, card.outcome, { reason_code: card.reason_code, note: card.work_done, at: now }) // workshop job cards (083) have no stop
+  else flushQueue()
   return row
 }
 

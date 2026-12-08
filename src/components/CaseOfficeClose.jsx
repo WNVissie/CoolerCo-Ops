@@ -6,6 +6,8 @@ import { supabase } from '../lib/supabase'
 // CoolerCo never changes COM: the close puts the COM notification on the COM upload queue (opts.com).
 // Same outcomes as the job card: Completed (or Partly done where the client has it) or a not-done reason.
 // What each choice does comes from the case rules (status, follow-up case, cooler moves) — shown on the button.
+// workshop repairs: the technician closes on the phone, the office closes for them (Wanda 8 Dec)
+const WHY_WORKSHOP = ['Technician mobile issues', 'Technician forgot to close', 'Other']
 const WHY = ['Driver phone broken / lost', 'Driver out of data / no signal', 'Driver confirmed by phone', 'Store confirmed by phone', 'Driver forgot to close', 'Field app problem']
 const ERR = {
   not_allowed: 'Your user may not close cases (warehouse or office role needed).', why_required: 'Say why the office closes it.',
@@ -148,7 +150,7 @@ export default function CaseOfficeClose({ opts, onDone, onCancel }) {
         {needRem && <input className="field-ctrl" style={{ width: '100%', marginTop: 6 }} value={rem} onChange={e => setRem(e.target.value.toUpperCase())} placeholder="↩️ Collected cooler no." />}
         <div style={{ fontSize: 11, fontWeight: 600, margin: '8px 0 4px' }}>Why is the office closing it?</div>
         <div className="chip-row">
-          {WHY.map(w => <button type="button" key={w} className={`chip-opt${why === w ? ' on' : ''}`} onClick={() => setWhy(w)}>{w}</button>)}
+          {(/^(repair at workshop|decal @wh)$/i.test(opts.case_type || '') ? WHY_WORKSHOP : WHY).map(w => <button type="button" key={w} className={`chip-opt${why === w ? ' on' : ''}`} onClick={() => setWhy(w)}>{w}</button>)}
         </div>
         <input className="field-ctrl" style={{ width: '100%', marginTop: 4 }} value={why} onChange={e => setWhy(e.target.value)} placeholder="Why (required)" />
         <textarea className="field-ctrl" rows={2} style={{ width: '100%', marginTop: 6 }} value={note} onChange={e => setNote(e.target.value)} placeholder={chosen.needs_note ? 'Note (required for this reason)' : 'Note (optional)'} />

@@ -266,7 +266,7 @@ function RequestDetail({ c, onChanged }) {
         </div>
       </details>
 
-      <CaseStore caseNumber={c.case_number} />
+      {!/^(repair at workshop|decal @wh)$/i.test(c.case_type || '') && <CaseStore caseNumber={c.case_number} />}
       <details className="sec">
         <summary>🏪 Store & contact (as logged)</summary>
         <div className="sec-body dl-grid">
