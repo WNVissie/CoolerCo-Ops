@@ -4,7 +4,8 @@ import CameraScan, { codeCandidates } from '../../components/CameraScan'
 import TapePicker, { useTape } from '../../components/TapePicker'
 import { useClientScope } from '../../components/ClientScope'
 import { supabase } from '../../lib/supabase'
-import { num } from '../../lib/helpers'
+import { num, WAREHOUSES, WH_NAMES } from '../../lib/helpers'
+import { Link } from 'react-router-dom'
 import { printLabelDirect, printCoolerStickers, isIphone } from '../../lib/labels'
 
 // 🏭 Bay board (script 066) — where every cooler of a self-managed client (Demo / Tiger) is RIGHT NOW, by bay.
@@ -21,6 +22,7 @@ export const BAYS = [
   { key: 'scrap', icon: '⚫', label: 'Scrap', hint: 'to be scrapped' },
 ]
 const REFRESH = 15000
+const MAX_TILES = 60 // per bay; a COM warehouse has thousands of coolers
 const FILTERS = [
   { key: 'model', icon: '🧊', label: 'Model' },
   { key: 'condition', icon: '⭐', label: 'Condition' },
@@ -31,7 +33,12 @@ const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 
 export default function BayBoard() {
   const scope = useClientScope()
-  const clients = (scope.clients || []).filter(c => c.code !== 'MAGNUM')
+  // Magnum (COM) coolers come from COM (script 084, read only) with what CoolerCo knows that COM doesn't show yet;
+  // "All clients" = the clients CoolerCo runs + Magnum for the chosen warehouse.
+  const own = (scope.clients || []).filter(c => c.code !== 'MAGNUM')
+  const clients = [...(scope.ready && !scope.blocked ? [{ code: 'MAGNUM', name: 'Magnum (COM)' }] : []), ...(own.length ? [{ code: 'ALL', name: 'All clients' }] : []), ...own]
+  const comMode = client === 'MAGNUM' || client === 'ALL'
+  const COM_WH = [...WAREHOUSES, 'UAT']
   const [client, setClient] = useState(() => localStorage.getItem('cc_bay_client') || '')
   const [wh, setWh] = useState(() => localStorage.getItem('cc_bay_wh') || '')
   const [rows, setRows] = useState(null)
@@ -49,29 +56,41 @@ export default function BayBoard() {
   useEffect(() => {
     if (!client) return
     let live = true
-    supabase.rpc('coolerco_register_bay_board', { p_client: client, p_warehouse: null }).then(({ data, error }) => {
+    const comWh = COM_WH.includes(wh) ? wh : 'JHB'
+    Promise.all([
+      client === 'MAGNUM' ? Promise.resolve({ data: [] }) : supabase.rpc('coolerco_register_bay_board', { p_client: client === 'ALL' ? null : client, p_warehouse: null }),
+      comMode && (client === 'MAGNUM' || COM_WH.includes(wh)) ? supabase.rpc('coolerco_com_bay_board', { p_warehouse: comWh }) : Promise.resolve({ data: [] }),
+    ]).then(([a, b]) => {
       if (!live) return
-      if (error) { setErr(/coolerco_register_bay_board/.test(error.message) ? 'The bay board needs database script 066.' : error.message); return }
+      const error = a.error || b.error
+      if (error) { setErr(/coolerco_register_bay_board/.test(error.message) ? 'The bay board needs database script 066.' : /coolerco_com_bay_board/.test(error.message) ? 'Magnum coolers on the bay board need database script 084.' : error.message); return }
+      const data = [...(a.data || []), ...(b.data || [])]
       setErr(null)
       const prev = last.current, now = {}, changed = new Set()
       for (const r of data || []) { const k = `${r.bay}|${r.status}|${r.location_code}`; now[r.asset_number] = k; if (prev[r.asset_number] && prev[r.asset_number] !== k) changed.add(r.asset_number) }
       last.current = now
       setMoved(changed); setRows(data || []); setStamp(new Date())
-      if (!wh) { const w = (data || []).find(r => r.warehouse_code)?.warehouse_code; if (w) setWh(w) }
+      if (!wh) { const w = client === 'MAGNUM' ? 'JHB' : (data || []).find(r => r.warehouse_code)?.warehouse_code; if (w) setWh(w) }
     })
     return () => { live = false }
-  }, [client, tick]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [client, tick, comMode ? wh : '']) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === 'visible') setTick(x => x + 1) }, REFRESH)
+    const t = setInterval(() => { if (document.visibilityState === 'visible') setTick(x => x + 1) }, comMode ? REFRESH * 4 : REFRESH) // COM boards are big: every minute
     return () => clearInterval(t)
-  }, [])
+  }, [comMode])
 
-  const whs = useMemo(() => [...new Set((rows || []).map(r => r.warehouse_code).filter(Boolean))].sort(), [rows])
+  const whs = useMemo(() => {
+    const own = [...new Set((rows || []).filter(r => r.client_code !== 'MAGNUM').map(r => r.warehouse_code).filter(Boolean))]
+    return client === 'MAGNUM' ? COM_WH : client === 'ALL' ? [...new Set([...COM_WH, ...own])] : own.sort()
+  }, [rows, client]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [find, setFind] = useState('')
   const whRows = useMemo(() => (rows || []).filter(r => !wh || r.warehouse_code === wh), [rows, wh])
   // Quick filter (Wanda 7 Dec): model, condition, branding, status. Pick a status and see which bays its coolers sit in;
   // pick a model to see where all of that model are. Counts on each chip follow the other filters.
   const [filt, setFilt] = useState({})
-  const here = useMemo(() => whRows.filter(r => FILTERS.every(f => !filt[f.key] || (r[f.key] || '—') === filt[f.key])), [whRows, filt])
+  const fq = find.trim().toUpperCase()
+  const here = useMemo(() => whRows.filter(r => FILTERS.every(f => !filt[f.key] || (r[f.key] || '—') === filt[f.key])
+    && (!fq || [r.asset_number, r.bar_code, r.local_code, r.serial_number].some(v => (v || '').toUpperCase().includes(fq)))), [whRows, filt, fq])
   const optsFor = key => {
     const m = {}
     for (const r of whRows) if (FILTERS.every(f => f.key === key || !filt[f.key] || (r[f.key] || '—') === filt[f.key])) { const v = r[key] || '—'; m[v] = (m[v] || 0) + 1 }
@@ -97,7 +116,7 @@ export default function BayBoard() {
             {clients.map(c => <option key={c.code} value={c.code}>{c.name}</option>)}
           </select>
           <select className="field-ctrl" style={{ width: 'auto' }} value={wh} onChange={e => setWh(e.target.value)} aria-label="Warehouse">
-            {whs.map(w => <option key={w} value={w}>{w}</option>)}
+            {whs.map(w => <option key={w} value={w}>{w === 'UAT' ? 'COM UAT test coolers' : WH_NAMES[w] ? `${WH_NAMES[w]} · ${w}` : w}</option>)}
           </select>
           <span className="text3" style={{ fontSize: 11 }}>{stamp ? `Live · updated ${stamp.toLocaleTimeString('en-ZA')}` : 'Loading…'} · {num(inWh.length)} in the warehouse · {num(here.length - inWh.length)} at stores</span>
           <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -124,14 +143,24 @@ export default function BayBoard() {
           </div>
         </details>
 
-        <ScanBox wh={wh} onDone={() => setTick(t => t + 1)} />
+        {client === 'MAGNUM'
+          ? <div className="card" style={{ margin: '10px 0' }}><div style={{ padding: 10, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <input className="field-ctrl" style={{ flex: 1, minWidth: 200 }} value={find} onChange={e => setFind(e.target.value)} placeholder="🔎 Find a cooler on the board: barcode, SAP no or AST" />
+              <Link to="/scan" className="btn btn-primary btn-sm" title="Scan a Magnum cooler into a bay - goes to COM as an Asset Touch">📷 Bay scan (COM)</Link>
+              <span className="text3" style={{ fontSize: 10.5, flexBasis: '100%' }}>Magnum coolers: COM is the master. The bay comes from the COM status (updated with each COM download, 4× a day); 📦 picked, 🚚 on the truck, coming back and ⏳ steps not yet in COM come from CoolerCo straight away.</span>
+            </div></div>
+          : <>
+              <ScanBox wh={wh} onDone={() => setTick(t => t + 1)} />
+              {client === 'ALL' && <input className="field-ctrl" style={{ width: '100%', marginBottom: 8 }} value={find} onChange={e => setFind(e.target.value)} placeholder="🔎 Find a cooler on the board: barcode, SAP no or AST" />}
+            </>}
 
         <div className="bay-grid">
           {BAYS.filter(b => byBay[b.key]?.length || !['branding', 'scrap'].includes(b.key)).map(b => (
             <div key={b.key} className={`bay-col bay-${b.key}`}>
               <div className="bay-head"><span>{b.icon} {b.label}</span><b>{byBay[b.key].length}</b></div>
               <div className="bay-hint">{b.hint}</div>
-              {byBay[b.key].map(r => <Tile key={r.asset_number} r={r} moved={moved.has(r.asset_number)} />)}
+              {byBay[b.key].slice(0, MAX_TILES).map(r => <Tile key={r.client_code + r.asset_number} r={r} moved={moved.has(r.asset_number)} all={client === 'ALL'} />)}
+              {byBay[b.key].length > MAX_TILES && <div className="bay-empty" style={{ fontSize: 11 }}>+ {num(byBay[b.key].length - MAX_TILES)} more — use 🔎 Find or the quick filter</div>}
               {!byBay[b.key].length && <div className="bay-empty">—</div>}
             </div>))}
         </div>
@@ -151,10 +180,13 @@ export default function BayBoard() {
 
 const asLabel = r => ({ name: r.asset_number, bar_code: r.asset_number, local_code: r.serial_number, product_variant: r.model, warehouse: r.warehouse_code })
 
-function Tile({ r, moved, small }) {
+function Tile({ r, moved, small, all }) {
+  const com = r.client_code === 'MAGNUM'
   return (
-    <div className={`bay-tile${moved ? ' moved' : ''}${small ? ' small' : ''}`} title={`${r.status}${r.open_case ? ' · ' + r.open_case : ''}`}>
-      <div className="mono"><b>{r.asset_number}</b>{r.has_label === false && <span className="tag tag-orange" style={{ marginLeft: 4 }}>🏷 no barcode</span>}</div>
+    <div className={`bay-tile${moved ? ' moved' : ''}${small ? ' small' : ''}`} title={`${r.status}${r.com_status && r.com_status !== r.status ? ' · COM: ' + r.com_status : ''}${r.open_case ? ' · ' + r.open_case : ''}`}>
+      <div className="mono"><b>{com ? (r.bar_code || r.asset_number) : r.asset_number}</b>{all && <span className="tag tag-neutral" style={{ marginLeft: 4 }}>{com ? 'Magnum' : r.client_code}</span>}{r.has_label === false && !com && <span className="tag tag-orange" style={{ marginLeft: 4 }}>🏷 no barcode</span>}</div>
+      {com && !small && <div className="text3 trunc mono" style={{ fontSize: 10.5 }}>SAP {r.local_code || '—'} · {r.asset_number.slice(-8)}</div>}
+      {com && r.pending && <div className="tag tag-orange trunc">⏳ COM: {r.pending}</div>}
       {!small && <div className="text3 trunc">{r.model}</div>}
       {!small && <div className="text3 trunc">{r.status}</div>}
       {r.picked_for && <div className="tag tag-blue">📦 {r.picked_for}</div>}

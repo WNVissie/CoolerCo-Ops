@@ -12,7 +12,7 @@ import CaseActions from '../components/CaseActions'
 import ModelPhoto from '../components/ModelPhoto'
 import { ClientBar, ClientBadge, clientName } from '../components/ClientScope'
 import { supabase } from '../lib/supabase'
-import { fmt, num, PS, CASE_TYPE_ICON, condColor } from '../lib/helpers'
+import { fmt, num, PS, CASE_TYPE_ICON, condColor, WH_NAMES } from '../lib/helpers'
 
 const clean = s => s.replace(/[,()%*]/g, ' ').trim()
 const isLate = r => r.end_date && (r.is_open ? new Date(r.end_date) < new Date() : r.service_closure_date && new Date(r.service_closure_date) > new Date(r.end_date))
@@ -353,9 +353,26 @@ function RegisterAssetDetail({ a, scope }) {
 
 // ─────────────────────────────── Stock ───────────────────────────────
 const ST_ICON = s => /ready/i.test(s) ? '🟢' : /await|repair/i.test(s) ? '🟠' : /transit/i.test(s) ? '🔵' : /scrap/i.test(s) ? '⚫' : '⚪'
+// same bays as the Magnum stock screen (Wanda 8 Dec: one stock view for every client). Register status → bay as in 066.
+const BAY_OF = s => /scrap/i.test(s) ? 'scrap' : /brand/i.test(s) ? 'branding' : /repair/i.test(s) ? 'repair' : /ready to work/i.test(s) ? 'rtw' : /^picked|transit|loaded/i.test(s) ? 'loading' : 'receiving'
+const COM_BAY = { RED: 'receiving', ORANGE: 'repair', GREEN: 'rtw', YELLOW: 'branding', SCRAP: 'scrap', PENDING: 'loading' }
+const STOCK_CARDS = [
+  { key: 'receiving', icon: '🔴', label: 'Receiving', desc: 'arrived, to check / audit', cls: 'bay-red' },
+  { key: 'repair', icon: '🟠', label: 'Repair', desc: 'awaiting / in repair', cls: 'bay-orange' },
+  { key: 'rtw', icon: '🟢', label: 'Available', desc: 'ready to work', cls: 'bay-green' },
+  { key: 'loading', icon: '🔵', label: 'Picked', desc: 'picked / on the way', cls: '' },
+  { key: 'branding', icon: '🟡', label: 'Branding', desc: 'to be branded — not yet available', cls: 'bay-yellow' },
+]
 export function RegisterStock({ scope }) {
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState(null)
+  // "All clients" includes Magnum (COM stock by bay, coolerco_wh_asset_stock) next to the clients CoolerCo runs
+  const [com, setCom] = useState([])
+  useEffect(() => {
+    setCom([])
+    if (scope.client !== 'ALL' || scope.blocked) return
+    supabase.from('coolerco_wh_asset_stock').select('warehouse_code,bay,asset_status,assets').then(({ data }) => setCom(data || []))
+  }, [scope.client, scope.blocked])
   useEffect(() => {
     setRows(null)
     let r = supabase.from('coolerco_all_assets').select('client_code,warehouse_code,status,model,condition,location_type').neq('source', 'COM').in('location_type', ['Warehouse', 'Workshop'])
@@ -370,9 +387,21 @@ export function RegisterStock({ scope }) {
       w.total++; w.clients[r.client_code] = (w.clients[r.client_code] || 0) + 1
       w.statuses[r.status || 'Unknown'] = (w.statuses[r.status || 'Unknown'] || 0) + 1
       w.models[r.model || 'Unknown'] = (w.models[r.model || 'Unknown'] || 0) + 1
+      w.bays ||= {}; const b = BAY_OF(r.status || ''); w.bays[b] = (w.bays[b] || 0) + 1
     })
+    for (const r of com) {
+      const w = m[r.warehouse_code || '—'] ||= { code: r.warehouse_code || '—', total: 0, clients: {}, statuses: {}, models: {} }
+      w.total += r.assets; w.clients.MAGNUM = (w.clients.MAGNUM || 0) + r.assets
+      w.statuses[`COM: ${r.asset_status || 'Unknown'}`] = (w.statuses[`COM: ${r.asset_status || 'Unknown'}`] || 0) + r.assets
+      w.bays ||= {}; const b = COM_BAY[r.bay] || 'receiving'; w.bays[b] = (w.bays[b] || 0) + r.assets
+    }
     return Object.values(m).sort((a, b) => b.total - a.total)
-  }, [rows])
+  }, [rows, com])
+  const national = useMemo(() => {
+    const t = { total: 0 }
+    for (const w of byWh) { t.total += w.total; for (const [k, n] of Object.entries(w.bays || {})) t[k] = (t[k] || 0) + n }
+    return t
+  }, [byWh])
   const sorted = o => Object.entries(o).sort((a, b) => b[1] - a[1])
 
   const [sel, setSel] = useState(null) // warehouse opened for the model / condition / branding drill-down (062)
@@ -385,6 +414,7 @@ export function RegisterStock({ scope }) {
       const m = {}; (data || []).forEach(r => { m[r.warehouse_code] = (m[r.warehouse_code] || 0) + r.available }); setFree(m)
     })
   }, [scope.client])
+  const free0 = free ? Object.values(free).reduce((t, n) => t + n, 0) : null
   return (
     <>
       <Topbar title="Asset Stock" sub={`${scope.client === 'ALL' ? 'All clients' : clientName(scope, scope.client)} · assets in the warehouses`} />
@@ -392,7 +422,20 @@ export function RegisterStock({ scope }) {
         <ClientBar scope={scope} />
         {err && <div className="notice warn">Could not load stock: {err.message}</div>}
         {!rows && !err && <div className="load-state"><span className="spinner" /> Loading stock…</div>}
-        {rows && !rows.length && <div className="notice">No assets in a warehouse for this client.</div>}
+        {rows && !rows.length && !com.length && <div className="notice">No assets in a warehouse for this client.</div>}
+        {rows && national.total > 0 && (
+          <div className="stats-row">
+            <div className="stat-card c-accent"><div className="stat-label">📦 In stock</div><div className="stat-value">{num(national.total)}</div><div className="stat-sub">{scope.client === 'ALL' ? `all clients${com.length ? ' incl. Magnum (COM)' : ''}` : 'unique assets'}</div></div>
+            {STOCK_CARDS.filter(c => national[c.key] || ['receiving', 'repair', 'rtw'].includes(c.key)).map(c => {
+              const free = c.key === 'rtw' && free0 != null ? free0 : null
+              return (
+                <div key={c.key} className={`stat-card ${c.cls}`}>
+                  <div className="stat-label">{c.icon} {c.label}</div>
+                  <div className="stat-value">{num(free != null ? free : national[c.key] || 0)}</div>
+                  <div className="stat-sub">{free != null ? <>RTW {num(national.rtw || 0)} (pending {num(Math.max(0, (national.rtw || 0) - free))})</> : <>{national.total ? Math.round(((national[c.key] || 0) / national.total) * 100) : 0}% · {c.desc}</>}</div>
+                </div>)
+            })}
+          </div>)}
         {sel && (scope.client === 'ALL'
           ? <div className="notice">Pick one client above to see the stock by model, condition and branding.</div>
           : <StockDetail client={scope.client} wh={sel} whName={sel} onClose={() => setSel(null)} />)}
@@ -400,7 +443,7 @@ export function RegisterStock({ scope }) {
           <details key={w.code} className={`card wh-card${sel === w.code ? ' on' : ''}`} open>
             <summary className="wh-card-hd" title="Open the stock by model, condition and branding"
               onClick={e => { e.preventDefault(); setSel(sel === w.code ? null : w.code); setTimeout(() => document.getElementById('stock-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }}>
-              <strong>🏭 {w.code}</strong><span className="card-count">{num(w.total)} assets</span>
+              <strong>🏭 {WH_NAMES[w.code] ? `${WH_NAMES[w.code]} · ${w.code}` : w.code}</strong><span className="card-count">{num(w.total)} assets</span>
               {free && (() => { const rtw = w.statuses['In warehouse, ready to work'] || 0, f = free[w.code] || 0
                 return <span className="tag tag-green">✅ {num(f)} available · RTW {num(rtw)} (pending {num(Math.max(0, rtw - f))})</span> })()}
               <span style={{ marginLeft: 'auto', display: 'flex', gap: 4, flexWrap: 'wrap' }}>
