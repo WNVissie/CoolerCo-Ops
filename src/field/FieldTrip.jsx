@@ -52,8 +52,10 @@ export default function FieldTrip() {
 
   useEffect(() => { fieldTablesReady().then(ok => { setReady(ok); if (ok) loadReasons().then(setReasons) }) }, [])
   const [v033, setV033] = useState(false)       // 033 installed: warehouse / delays / POS reports
+  const [comLevels, setComLevels] = useState({}) // 087: COM uploads level per warehouse (empty without 087)
   const [pendRoute, setPendRoute] = useState({ events: [], reports: [] })
   useEffect(() => { routeEvents033Ready().then(setV033) }, [])
+  useEffect(() => { cachedQuery('com_wh_levels', () => supabase.rpc('coolerco_com_wh_levels')).then(d => setComLevels(d && !Array.isArray(d) ? d : {})) }, [])
   const refreshPending = useCallback(() => { pendingTaps().then(setPending); pendingRouteRows().then(setPendRoute) }, [])
   useEffect(() => {
     refreshPending()
@@ -196,6 +198,12 @@ export default function FieldTrip() {
   const done = stops.filter(isDone).length
   const left = stops.filter(isOpenStop).length
 
+  // 087: warehouse at the routing and picking level -> drivers close in COM, job card is optional
+  const closeInCom = s => {
+    const r = trip?.routes?.find(x => x.id === s.route_id)
+    return !!r && comLevels[r.warehouse_group] === 'routing'
+  }
+
   // one stop card (used under its own route, so stops of two routes never mix)
   const renderStop = s => {
       const c = byCase[s.case_number], k = byPos[s.pos_local_code], p = byPrep[s.case_number]
@@ -251,10 +259,15 @@ export default function FieldTrip() {
               {ready && (
                 <div className="f-taps">
                   {!f.arrived_at && <button className="btn btn-primary" disabled={!!tapBusy} onClick={() => arrive(s)}>{tapBusy === s.id + 'arrived' ? '📡 Checking location…' : '📍 Arrived at store'}</button>}
-                  {f.arrived_at && !f.outcome && <>
+                  {f.arrived_at && !f.outcome && (closeInCom(s) ? <>
+                    <button className="btn btn-primary" disabled={!!tapBusy} onClick={() => tap(s, 'completed', { note: 'Closed in COM (routing and picking only warehouse)' })}>{tapBusy === s.id + 'completed' ? '…' : '✅ Completed — close in COM'}</button>
+                    <button className="btn btn-ghost" onClick={() => setCard({ stop: s, mode: 'completed' })}>📝 Job card (optional, for photos)</button>
+                    <button className="btn btn-ghost" onClick={() => setCard({ stop: s, mode: 'not_completed' })}>⚠️ Not completed — job card</button>
+                  </> : <>
                     <button className="btn btn-primary" onClick={() => setCard({ stop: s, mode: 'completed' })}>📝 Job card — completed</button>
                     <button className="btn btn-ghost" onClick={() => setCard({ stop: s, mode: 'not_completed' })}>⚠️ Not completed — job card</button>
-                  </>}
+                  </>)}
+                  {f.arrived_at && closeInCom(s) && <small className="text3">This warehouse closes cases in COM: CoolerCo sends only WPT, routing, picking and out of stock.</small>}
                   {f.outcome && !f.left_at && <button className="btn btn-primary" disabled={!!tapBusy} onClick={() => tap(s, 'left')}>{tapBusy === s.id + 'left' ? '…' : '🚪 Left store'}</button>}
                   {f.outcome && <button className="btn btn-ghost btn-sm" onClick={() => setCard({ stop: s, mode: f.outcome })}>✏️ Redo job card</button>}
                   {v033 && <StopExtras stop={s} driver={driver} contact={k} events={rEvents} reports={rReports} onSaved={refreshPending} />}
