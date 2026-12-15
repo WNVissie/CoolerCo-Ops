@@ -1,6 +1,9 @@
 [build]
   command = "npm run build"
   publish = "dist"
+  # Skip the deploy when a commit only changes notes or database scripts (they don't change the app) -
+  # saves Netlify credits (Free team SMART-UAT, 300 a month). Exit 0 = nothing else changed = skip.
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)CLAUDE.md' ':(exclude)CLAUDE-history.md' ':(exclude)supabase/'"
 
 # Old asset files must return a real 404 (not the app page), so the app can
 # detect an update and reload itself instead of showing a blank screen
