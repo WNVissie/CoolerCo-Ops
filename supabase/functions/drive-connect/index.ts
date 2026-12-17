@@ -9,12 +9,9 @@ const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const SCOPE = "offline_access Files.ReadWrite User.Read";
 const AUTH = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const redirectUri = () => `${Deno.env.get("SUPABASE_URL")}/functions/v1/drive-connect`;
-const esc = (s: string) => s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
-const page = (title: string, msg: string, status = 200) => new Response(
-  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title>
-<body style="font-family:system-ui,sans-serif;max-width:520px;margin:48px auto;padding:0 16px;color:#1f2937">
-<h2 style="font-size:20px">${esc(title)}</h2><p style="font-size:15px;line-height:1.5">${esc(msg)}</p></body>`,
-  { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
+// The functions domain shows HTML as raw text, so these pages are plain text.
+const page = (title: string, msg: string, status = 200) => new Response(`${title}\n\n${msg}\n`,
+  { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
 
 Deno.serve(async (req) => {
   const u = new URL(req.url);
@@ -36,7 +33,7 @@ Deno.serve(async (req) => {
     const j = await r.json();
     if (!r.ok || !j.refresh_token) return page("OneDrive not connected", `Microsoft did not accept the sign-in (${j.error || r.status}).`, 400);
     const me = await fetch("https://graph.microsoft.com/v1.0/me?$select=displayName,userPrincipalName", { headers: { authorization: `Bearer ${j.access_token}` } }).then(x => x.json()).catch(() => ({}));
-    const name = [me.displayName, me.userPrincipalName].filter(Boolean).join(" · ") || "your Microsoft account";
+    const name = [me.displayName, me.userPrincipalName].filter(Boolean).join(", ") || "your Microsoft account";
     await sb.from("coolerco_drive_auth").update({
       refresh_token: j.refresh_token, account_name: name, connected_at: new Date().toISOString(),
       connect_state: null, connect_state_expires: null, last_error: null, updated_at: new Date().toISOString(),
@@ -50,10 +47,11 @@ Deno.serve(async (req) => {
       if (/^https:\/\//i.test(raw)) {
         const share = "u!" + btoa(raw).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
         const it = await (await g(`/shares/${share}/driveItem?$select=name,parentReference`)).json();
-        top = `${String(it.parentReference?.path || "").replace(/^\/drive\/root:?/, "")}/${it.name}`.replace(/^\/+/, "");
+        top = `${String(it.parentReference?.path || "").replace(/^\/drives?(\/[^/]+)?\/root:?/, "")}/${it.name}`.replace(/^\/+/, "");
       }
       const enc = top.split("/").filter(Boolean).map(encodeURIComponent).join("/");
       const kids = await (await g(`/me/drive/root:/${enc}:/children?$select=name,folder&$top=999`)).json();
+      if (kids.error) throw new Error(`${kids.error.code} for ${top}`);
       const names = (kids.value || []).filter((x: any) => x.folder).map((x: any) => x.name);
       await sb.from("coolerco_drive_auth").update({ top_folder_path: top, folder_names: names, folders_read_at: new Date().toISOString() }).eq("provider", "onedrive");
     } catch (e) {

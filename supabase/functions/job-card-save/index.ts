@@ -203,7 +203,7 @@ async function resolveTop(token: string, v: unknown): Promise<string> {
   if (!r.ok) throw new Error(`Top folder link could not be opened (${r.status})`);
   const j = await r.json();
   if (!j.folder) throw new Error("Top folder link is not a folder");
-  const parent = String(j.parentReference?.path || "").replace(/^\/drive\/root:?/, "");
+  const parent = String(j.parentReference?.path || "").replace(/^\/drives?(\/[^/]+)?\/root:?/, "");
   if (j.parentReference?.path === undefined) throw new Error("Top folder link is not in this OneDrive; write the folder path instead");
   return `${parent}/${j.name}`.replace(/^\/+/, "");
 }
@@ -285,7 +285,7 @@ Deno.serve(async (req) => {
       });
       const pj = await put.json().catch(() => ({}));
       if (!put.ok) throw new Error(`OneDrive upload failed (${put.status}) ${pj?.error?.code || ""}`);
-      const saved = pj.parentReference?.path ? `${String(pj.parentReference.path).replace(/^\/drive\/root:/, "")}/${pj.name}` : file;
+      const saved = pj.parentReference?.path ? `${String(pj.parentReference.path).replace(/^\/drives?(\/[^/]+)?\/root:?/, "")}/${pj.name}` : file;
       await sb.from("coolerco_job_card_files").update({ status: "saved", dest_path: saved, dest_item_id: pj.id || null, last_error: null, updated_at: now }).eq("id", row.id);
       done.push({ case: caseNo, status: "saved", path: saved });
     } catch (e) {
