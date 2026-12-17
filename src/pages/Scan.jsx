@@ -151,6 +151,14 @@ export default function Scan({ field = false }) {
       const rank = x => ['name', 'bar_code', 'local_code', 'serial_number', 'external_code', 'sap_number'].findIndex(f => keys.includes(String(x[f] || '')))
       a = (data || []).sort((x, y) => rank(x) - rank(y))[0]
       if (a) matchedBy = ['name', 'bar_code', 'local_code', 'serial_number', 'external_code', 'sap_number'][rank(a)]
+      if (!a) { // TEST only (080): COM UAT coolers are not in assets_live; the table is empty or missing elsewhere
+        const u = await supabase.from('coolerco_uat_assets')
+          .select('name,bar_code,local_code,serial_number,asset_type,product_base,product_variant,brand_hierarchy,condition,asset_status,uat_account')
+          .or(['name', 'bar_code', 'local_code', 'serial_number'].map(f => `${f}.in.(${list})`).join(',')).limit(5).then(r => r, () => ({ data: null }))
+        const rankU = x => ['name', 'bar_code', 'local_code', 'serial_number'].findIndex(f => keys.includes(String(x[f] || '')))
+        const b = (u.data || []).sort((x, y) => rankU(x) - rankU(y))[0]
+        if (b) { a = { ...b, sap_number: null, external_code: null, asset_location: null, assign_account: b.uat_account, points_of_sale: null }; matchedBy = ['name', 'bar_code', 'local_code', 'serial_number'][rankU(b)] }
+      }
     } catch (err) {
       if (!isNetErr(err)) return { error: err.message }
       a = await offlineLookup(keys); fromPhone = true // no signal: the warehouse list saved on this phone
