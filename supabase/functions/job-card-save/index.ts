@@ -243,13 +243,23 @@ async function tellNewFolder(party: string, folderPath: string, to: string | nul
 Deno.serve(async (req) => {
   if (req.method !== "POST" && req.method !== "GET") return new Response("Not allowed", { status: 405 });
   const { data: dest } = await sb.from("coolerco_job_card_destination").select("*").eq("id", 1).maybeSingle();
-  const { data: rows, error } = await sb.from("coolerco_job_card_files").select("*")
-    .or("status.eq.pending,status.eq.pdf_made,and(status.eq.failed,attempts.lt.5)")
-    .order("created_at").limit(BATCH);
+  // One-off test save: {"test_job_card_id": "...", "test_folder": "optional folder name"} saves only that job card,
+  // even while saving is off, with "TEST - " in front of the file name.
+  const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+  let testId = typeof body.test_job_card_id === "string" ? body.test_job_card_id : null;
+  if (testId) { // a test needs the current one-time key from coolerco_drive_auth, so nobody else can force a save
+    const { data: a } = await sb.from("coolerco_drive_auth").select("connect_state,connect_state_expires").eq("provider", "onedrive").maybeSingle();
+    const ok = a?.connect_state && body.test_key === a.connect_state && new Date(a.connect_state_expires) > new Date();
+    if (!ok) return Response.json({ error: "Test key missing or expired" }, { status: 403 });
+  }
+  const testFolder = testId && typeof body.test_folder === "string" && body.test_folder.trim() ? driveName(body.test_folder) : null;
+  let q = sb.from("coolerco_job_card_files").select("*");
+  q = testId ? q.eq("job_card_id", testId) : q.or("status.eq.pending,status.eq.pdf_made,and(status.eq.failed,attempts.lt.5)");
+  const { data: rows, error } = await q.order("created_at").limit(testId ? 1 : BATCH);
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
   let token: string | null = null, tokenErr: string | null = null;
-  const wantDrive = !!dest?.enabled;
+  const wantDrive = !!dest?.enabled || !!testId;
   if (wantDrive && (rows || []).length) { try { token = await accessToken(); } catch (e) { tokenErr = String((e as Error).message); } }
 
   const done: any[] = [];
@@ -275,7 +285,7 @@ Deno.serve(async (req) => {
       }
       if (!wantDrive) { done.push({ case: caseNo, status: "pdf_made" }); continue; }
       // Only concessionaires get OneDrive folders. Warehouses and workshops (names ending WH or WS) keep the PDF in CoolerCo only.
-      if (/\s(WH|WS)$/i.test(String(party).trim())) {
+      if (!testId && /\s(WH|WS)$/i.test(String(party).trim())) {
         await sb.from("coolerco_job_card_files").update({ status: "skipped", last_error: "Warehouse or workshop: PDF kept in CoolerCo, no OneDrive folder", updated_at: now }).eq("id", row.id);
         done.push({ case: caseNo, status: "skipped", reason: "warehouse or workshop" }); continue;
       }
@@ -286,10 +296,10 @@ Deno.serve(async (req) => {
         bytes = new Uint8Array(await dl.data.arrayBuffer());
       }
       if (!top) top = await resolveTop(token, dest.top_folder);
-      const pf = await partyFolder(token, top, party);
-      if (pf.created) await tellNewFolder(party, `${top}/${pf.name}`, dest.notify_email);
+      const pf = testFolder ? { name: testFolder, created: (await ensureFolder(token, top, testFolder)).created } : await partyFolder(token, top, party);
+      if (pf.created && !testFolder) await tellNewFolder(party, `${top}/${pf.name}`, dest.notify_email);
       const mf = await ensureFolder(token, `${top}/${pf.name}`, month(card.completed_at));
-      const file = `${mf.path}/${driveName(caseNo)}.pdf`;
+      const file = `${mf.path}/${testId ? "TEST - " : ""}${driveName(caseNo)}.pdf`;
       const put = await g(token, `/me/drive/root:/${enc(file)}:/content?@microsoft.graph.conflictBehavior=rename`, {
         method: "PUT", headers: { "content-type": "application/pdf" }, body: bytes,
       });
