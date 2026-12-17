@@ -194,6 +194,19 @@ async function ensureFolder(token: string, parent: string, name: string): Promis
   if (!r.ok && r.status !== 409) throw new Error(`OneDrive could not make folder ${name} (${r.status})`);
   return { path, created: r.ok };
 }
+// The top folder can be written as a path ("Documents/Job cards") or as a OneDrive share link to the folder.
+async function resolveTop(token: string, v: unknown): Promise<string> {
+  const raw = String(v || "Job cards").trim();
+  if (!/^https:\/\//i.test(raw)) return raw.replace(/^\/+|\/+$/g, "");
+  const share = "u!" + btoa(raw).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
+  const r = await g(token, `/shares/${share}/driveItem?$select=name,parentReference,folder`);
+  if (!r.ok) throw new Error(`Top folder link could not be opened (${r.status})`);
+  const j = await r.json();
+  if (!j.folder) throw new Error("Top folder link is not a folder");
+  const parent = String(j.parentReference?.path || "").replace(/^\/drive\/root:?/, "");
+  if (j.parentReference?.path === undefined) throw new Error("Top folder link is not in this OneDrive; write the folder path instead");
+  return `${parent}/${j.name}`.replace(/^\/+/, "");
+}
 const partyCache = new Map<string, string>();
 async function partyFolder(token: string, top: string, party: string): Promise<{ name: string; created: boolean }> {
   if (!partyCache.size) {
@@ -235,6 +248,7 @@ Deno.serve(async (req) => {
   if (wantDrive && (rows || []).length) { try { token = await accessToken(); } catch (e) { tokenErr = String((e as Error).message); } }
 
   const done: any[] = [];
+  let top = "";
   for (const row of rows || []) {
     const now = new Date().toISOString();
     try {
@@ -261,7 +275,7 @@ Deno.serve(async (req) => {
         if (dl.error || !dl.data) throw new Error("Stored PDF not found");
         bytes = new Uint8Array(await dl.data.arrayBuffer());
       }
-      const top = String(dest.top_folder || "Job cards").replace(/^\/+|\/+$/g, "");
+      if (!top) top = await resolveTop(token, dest.top_folder);
       const pf = await partyFolder(token, top, party);
       if (pf.created) await tellNewFolder(party, `${top}/${pf.name}`, dest.notify_email);
       const mf = await ensureFolder(token, `${top}/${pf.name}`, month(card.completed_at));
