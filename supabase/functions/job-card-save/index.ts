@@ -208,6 +208,7 @@ async function resolveTop(token: string, v: unknown): Promise<string> {
   return `${parent}/${j.name}`.replace(/^\/+/, "");
 }
 const partyCache = new Map<string, string>();
+let aliasCache: Map<string, string> | null = null; // 088d: ordering party -> folder name
 async function partyFolder(token: string, top: string, party: string): Promise<{ name: string; created: boolean }> {
   if (!partyCache.size) {
     const r = await g(token, `/me/drive/root:/${enc(top)}:/children?$select=name,folder&$top=999`);
@@ -215,7 +216,11 @@ async function partyFolder(token: string, top: string, party: string): Promise<{
     if (!r.ok) throw new Error(`OneDrive list failed (${r.status})`);
     for (const it of (await r.json()).value || []) if (it.folder) partyCache.set(norm(it.name), it.name);
   }
-  const hit = partyCache.get(norm(party));
+  if (!aliasCache) {
+    const { data } = await sb.from("coolerco_job_card_folder_alias").select("ordering_party,folder_name");
+    aliasCache = new Map((data || []).map((a: any) => [norm(a.ordering_party), a.folder_name]));
+  }
+  const hit = partyCache.get(norm(aliasCache.get(norm(party)) || party));
   if (hit) return { name: hit, created: false };
   const name = driveName(party);
   const made = await ensureFolder(token, top, name);
@@ -269,6 +274,11 @@ Deno.serve(async (req) => {
         await sb.from("coolerco_job_card_files").update({ status: "pdf_made", pdf_path: pdfPath, pdf_bytes: bytes.length, ordering_party: party, case_number: card.case_number, last_error: null, updated_at: now }).eq("id", row.id);
       }
       if (!wantDrive) { done.push({ case: caseNo, status: "pdf_made" }); continue; }
+      // Only concessionaires get OneDrive folders. Warehouses and workshops (names ending WH or WS) keep the PDF in CoolerCo only.
+      if (/\s(WH|WS)$/i.test(String(party).trim())) {
+        await sb.from("coolerco_job_card_files").update({ status: "skipped", last_error: "Warehouse or workshop: PDF kept in CoolerCo, no OneDrive folder", updated_at: now }).eq("id", row.id);
+        done.push({ case: caseNo, status: "skipped", reason: "warehouse or workshop" }); continue;
+      }
       if (!token) throw new Error(tokenErr || "OneDrive is not connected yet");
       if (!bytes) {
         const dl = await sb.storage.from(PDF_BUCKET).download(pdfPath);
