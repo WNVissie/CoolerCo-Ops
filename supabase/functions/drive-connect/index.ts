@@ -41,6 +41,24 @@ Deno.serve(async (req) => {
       refresh_token: j.refresh_token, account_name: name, connected_at: new Date().toISOString(),
       connect_state: null, connect_state_expires: null, last_error: null, updated_at: new Date().toISOString(),
     }).eq("provider", "onedrive");
+    // Read the concessionaire folder names under the top folder, so they can be checked against the ordering parties.
+    try {
+      const { data: dest } = await sb.from("coolerco_job_card_destination").select("top_folder").eq("id", 1).maybeSingle();
+      const g = (path: string) => fetch(`https://graph.microsoft.com/v1.0${path}`, { headers: { authorization: `Bearer ${j.access_token}` } });
+      const raw = String(dest?.top_folder || "Job cards").trim();
+      let top = raw.replace(/^\/+|\/+$/g, "");
+      if (/^https:\/\//i.test(raw)) {
+        const share = "u!" + btoa(raw).replace(/=+$/, "").replace(/\//g, "_").replace(/\+/g, "-");
+        const it = await (await g(`/shares/${share}/driveItem?$select=name,parentReference`)).json();
+        top = `${String(it.parentReference?.path || "").replace(/^\/drive\/root:?/, "")}/${it.name}`.replace(/^\/+/, "");
+      }
+      const enc = top.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+      const kids = await (await g(`/me/drive/root:/${enc}:/children?$select=name,folder&$top=999`)).json();
+      const names = (kids.value || []).filter((x: any) => x.folder).map((x: any) => x.name);
+      await sb.from("coolerco_drive_auth").update({ top_folder_path: top, folder_names: names, folders_read_at: new Date().toISOString() }).eq("provider", "onedrive");
+    } catch (e) {
+      await sb.from("coolerco_drive_auth").update({ last_error: `Folder read: ${String((e as Error).message).slice(0, 300)}` }).eq("provider", "onedrive");
+    }
     return page("OneDrive connected", `CoolerCo can now save job cards to the OneDrive of ${name}. You can close this page.`);
   }
 
