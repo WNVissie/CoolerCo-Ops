@@ -26,7 +26,7 @@ const month = (iso?: string | null) => {
 };
 // OneDrive names may not hold " * : < > ? / \ | and may not end in a dot or space
 const driveName = (s: string) => ansi(s).replace(/["*:<>?/\\|#%]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "") || "Unknown";
-const norm = (s: string) => driveName(s).toLowerCase();
+const norm = (s: string) => ansi(s).toLowerCase().replace(/[^a-z0-9]/g, "");
 const enc = (path: string) => path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
 
 // ── PDF ───────────────────────────────────────────────────────────────────
