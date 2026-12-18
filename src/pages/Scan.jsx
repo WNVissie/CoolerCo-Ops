@@ -64,6 +64,7 @@ export default function Scan({ field = false }) {
   const [opts, setOpts] = useState({ brands: [], models: [] })
   const inputRef = useRef(null)
   const [cam, setCam] = useState(false)
+  const [areaHint, setAreaHint] = useState(false) // Scan tapped before the area was picked
   const [me, setMe] = useState(null)
   const [scope, setScope] = useState('me') // me | wh (teams scan at different warehouses at the same time)
   const touchId = useRef(null)
@@ -97,6 +98,13 @@ export default function Scan({ field = false }) {
   const savedToday = useRef(new Map()) // quick scans saved on this phone today (also while offline): code → time
   useEffect(() => put('cc_scan_mode', mode), [mode])
   useEffect(() => { if (scanLoc) put('cc_scan_loc', scanLoc) }, [scanLoc])
+  // only one area in this warehouse → pick it, so Scan opens straight away
+  useEffect(() => {
+    if (!wh || scanLoc) return
+    const mine = locs.filter(l => l.warehouse_code === wh)
+    if (mine.length === 1) setScanLoc(mine[0].id)
+  }, [wh, scanLoc, locs])
+  useEffect(() => { if (scanLoc) setAreaHint(false) }, [scanLoc])
   useEffect(() => put('cc_scan_ws', quickWs ? '1' : '0'), [quickWs])
 
   useEffect(() => {
@@ -454,7 +462,8 @@ export default function Scan({ field = false }) {
                       <button type="button" className={`seg-btn${!quickBay ? ' on' : ''}`} onClick={() => setQuickBay('')}>Any bay</button>
                       {SCAN_BAYS.map(b => <button type="button" key={b.key} className={`seg-btn${quickBay === b.key ? ' on' : ''}`} onClick={() => setQuickBay(b.key)}>{b.icon} {b.label}</button>)}
                     </div>
-                    <div className="bay-pick" style={{ marginTop: 8 }}>
+                    {areaHint && !scanPlace && wh && <div className="field-lbl" style={{ marginTop: 8, color: 'var(--orange, #ea580c)', fontWeight: 700 }}>👇 Tap the area you are in</div>}
+                    <div className="bay-pick" style={{ marginTop: 8, ...(areaHint && !scanPlace && wh ? { outline: '2px solid #ea580c', outlineOffset: 3, borderRadius: 8 } : {}) }}>
                       {locs.filter(l => l.warehouse_code === wh).map(l => (
                         <button type="button" key={l.id} className={`bay-tile bay-pending${scanPlace?.id === l.id ? ' on' : ''}`} onClick={() => setScanLoc(l.id)}>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><PlaceBadge area={quickWs ? 'WS' : l.area} size={16} />{l.building}{l.area !== 'MAIN' ? ` · ${l.area}` : ''}</span>
@@ -463,12 +472,18 @@ export default function Scan({ field = false }) {
                   </div>
                 </details>
                 <form onSubmit={e => { e.preventDefault(); quickScan(code, timer.current.wasScanner(code.trim()) ? 'scanner' : 'typed') }} className="scan-find">
-                  <button type="button" className="btn btn-primary scan-cam-btn" disabled={!scanPlace} onClick={() => setCam(true)}>📷 Scan</button>
+                  <button type="button" className="btn btn-primary scan-cam-btn" onClick={() => {
+                    if (scanPlace) { setMsg(null); setCam(true); return }
+                    const n = locs.filter(l => l.warehouse_code === wh).length
+                    setMsg({ type: 'warn', text: !wh ? '📍 Choose the warehouse first, then tap the area you are in.' : n ? '📍 Tap the area you are in (one of the tiles under the bay), then tap Scan.' : '📍 This warehouse has no areas set up yet.' })
+                    setAreaHint(true)
+                  }}>📷 Scan</button>
                   <div className="search-wrap">
                     <span className="ico">⌨</span>
                     <input ref={inputRef} autoFocus enterKeyHint="search" autoComplete="off" placeholder="or type / hand-scanner, then Enter" value={code} onChange={e => { timer.current.onChange(e.target.value); setCode(e.target.value) }} />
                   </div>
                 </form>
+                {msg && !cam && <div className={`form-msg ${msg.type}`} style={{ marginTop: 6 }}>{msg.text}</div>}
                 {cam && <CameraScan continuous paused={qc?.status === 'wrong' || qc?.status === 'duplicate' || qc?.status === 'looking' || !!qc?.issueOpen} onClose={() => setCam(false)} onResult={txt => quickScan(txt, 'camera')}>
                   {qc && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} onClose={() => setQc(null)} dark />}
                   <LastOkStrip last={lastOk} dark />
@@ -629,7 +644,7 @@ export default function Scan({ field = false }) {
               </>
             )}
             </>)}
-            {msg && <div className={`form-msg ${msg.type}`} style={{ marginTop: 10 }}>{msg.text}</div>}
+            {msg && mode !== 'quick' && <div className={`form-msg ${msg.type}`} style={{ marginTop: 10 }}>{msg.text}</div>}
           </div>
 
           <div className="card">
