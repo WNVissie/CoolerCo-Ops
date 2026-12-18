@@ -374,7 +374,7 @@ export default function Scan({ field = false }) {
       setLastOk({ code: a.bar_code || a.name, at: row.created_at, n, queued: res.queued })
       buzz(false)
     } else buzz(true)
-    setQc({ ...card, status: res.error ? 'error' : res.queued ? 'queued' : 'saved', text: res.error, accepted: card.areaOk === false || card.whOk === false || card.bayOk === false, issues: res.error ? card.issues : (issues.length ? issues : card.issues) })
+    setQc({ ...card, issueOpen: false, status: res.error ? 'error' : res.queued ? 'queued' : 'saved', text: res.error, accepted: card.areaOk === false || card.whOk === false || card.bayOk === false, issues: res.error ? card.issues : (issues.length ? issues : card.issues) })
     if (!res.error) loadRecent()
   }
   // ✏️ Change → the full scan, prefilled (saving it adds a newer scan; the latest scan counts)
