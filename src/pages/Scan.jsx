@@ -70,6 +70,7 @@ export default function Scan({ field = false }) {
   const [quickWs, setQuickWs] = useState(() => keep('cc_scan_ws', '0') === '1')
   const [qc, setQc] = useState(null) // the last quick-scan card
   const gpsRef = useRef(null)
+  const savedToday = useRef(new Map()) // quick scans saved on this phone today (also while offline): code → time
   useEffect(() => put('cc_scan_mode', mode), [mode])
   useEffect(() => { if (scanLoc) put('cc_scan_loc', scanLoc) }, [scanLoc])
   useEffect(() => put('cc_scan_ws', quickWs ? '1' : '0'), [quickWs])
@@ -302,11 +303,25 @@ export default function Scan({ field = false }) {
       label: fromPhone ? null : labelNeed(a, matchedBy, how), // 🏷 label did not scan → offer to print
     }
     if (!card.label && !fromPhone) labelAfterScan(a)
+    // 🔁 Duplicate scan: this cooler was already scanned today (any user, any warehouse) → not saved again unless asked
+    const dup = await scannedToday(a)
+    if (dup) { buzz(true); setQc({ ...card, status: 'duplicate', dup }); return }
     if (card.areaOk === false || card.whOk === false) { buzz(true); setQc({ ...card, status: 'wrong' }); return }
     buzz(false); await quickSave(card)
   }
   // issues: ticked after the scan (no barcode, rusted inside …). Saved as a newer scan of the same cooler with
   // the issues in its note — kept for reference only; the cooler's status does not change (e.g. stays RTW).
+  async function scannedToday(a) {
+    const key = a.bar_code || a.name
+    const local = savedToday.current.get(key)
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' })
+    if (local && local.day === day) return { at: local.at, by: 'you', where: local.where }
+    if (!navigator.onLine) return null
+    const { data } = await supabase.from('coolerco_asset_touch').select('created_at,scanned_by,warehouse_name')
+      .eq('bar_code', key).gte('created_at', day + 'T00:00:00+02:00').order('created_at', { ascending: false }).limit(1)
+    const r = data?.[0]
+    return r ? { at: r.created_at, by: r.scanned_by === me?.email ? 'you' : (r.scanned_by || 'someone'), where: r.warehouse_name } : null
+  }
   async function quickSave(card, issues = []) {
     const a = card.asset, comLoc = `RTMA ${WH_NAMES[card.place.warehouse_code]} ${card.ws ? 'WS' : 'WH'}`
     if (issues.length) card = { ...card, id: crypto.randomUUID() }
@@ -327,6 +342,7 @@ export default function Scan({ field = false }) {
       created_at: new Date().toISOString(),
     }
     const res = await persist(row, [], a.bar_code || a.name)
+    if (!res.error) savedToday.current.set(a.bar_code || a.name, { day: new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' }), at: row.created_at, where: card.place.label })
     setQc({ ...card, status: res.error ? 'error' : res.queued ? 'queued' : 'saved', text: res.error, accepted: card.areaOk === false || card.whOk === false, issues: res.error ? card.issues : (issues.length ? issues : card.issues) })
     if (!res.error) loadRecent()
   }
@@ -417,7 +433,7 @@ export default function Scan({ field = false }) {
                     <input ref={inputRef} autoFocus enterKeyHint="search" autoComplete="off" placeholder="or type / hand-scanner, then Enter" value={code} onChange={e => { timer.current.onChange(e.target.value); setCode(e.target.value) }} />
                   </div>
                 </form>
-                {cam && <CameraScan continuous paused={qc?.status === 'wrong' || qc?.status === 'looking' || !!qc?.issueOpen} onClose={() => setCam(false)} onResult={txt => quickScan(txt, 'camera')}>
+                {cam && <CameraScan continuous paused={qc?.status === 'wrong' || qc?.status === 'duplicate' || qc?.status === 'looking' || !!qc?.issueOpen} onClose={() => setCam(false)} onResult={txt => quickScan(txt, 'camera')}>
                   {qc && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} onClose={() => setQc(null)} dark />}
                 </CameraScan>}
                 {qc && !cam && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} onClose={() => setQc(null)} />}
@@ -648,9 +664,10 @@ function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, onCl
   const a = qc.asset, bay = BAYS.find(b => b.key === qc.expBay)
   const wrong = qc.areaOk === false || qc.whOk === false
   const state = { saving: ['⏳', 'Saving…'], saved: ['✅', qc.accepted ? 'Saved — accepted in this place (exception)' : 'Saved'], queued: ['📵', 'Saved on this phone — sends by itself'],
-    error: ['⚠', 'Not saved: ' + (qc.text || '')], wrong: ['⚠', 'Wrong place — accept here?'], skipped: ['⏭', 'Skipped — not saved'] }[qc.status] || ['', '']
+    error: ['⚠', 'Not saved: ' + (qc.text || '')], wrong: ['⚠', 'Wrong place — accept here?'],
+    duplicate: ['🔁', `Duplicate scan: already scanned today at ${qc.dup ? new Date(qc.dup.at).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Johannesburg' }) : ''} by ${qc.dup?.by || ''}${qc.dup?.where ? ' · ' + qc.dup.where : ''}. Not saved again.`], skipped: ['⏭', 'Skipped — not saved'] }[qc.status] || ['', '']
   return (
-    <div className={`quick-card${wrong && qc.status !== 'saved' ? ' bad' : wrong ? ' warn' : ' ok'}${dark ? ' dark' : ''}`}>
+    <div className={`quick-card${qc.status === 'duplicate' ? ' warn' : wrong && qc.status !== 'saved' ? ' bad' : wrong ? ' warn' : ' ok'}${dark ? ' dark' : ''}`}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
         <PlaceBadge area={qc.ws ? 'WS' : qc.place?.area} bay={qc.expBay} size={40} title="Where it is now" />
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -676,9 +693,11 @@ function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, onCl
       {qc.issueOpen && <IssuePicker initial={qc.issues || []} onSave={onIssues} onCancel={() => onIssueOpen(false)} />}
       {qc.label && <LabelPrompt key={qc.id} asset={a} reason={qc.label} dark={dark} />}
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+        {qc.status === 'duplicate' && <><button type="button" className="btn btn-primary btn-sm" onClick={onClose}>✓ OK, next</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onAccept}>Save again</button></>}
         {qc.status === 'wrong' && <><button type="button" className="btn btn-primary btn-sm" onClick={onAccept}>✓ Accept here</button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onSkip}>Skip</button></>}
-        {['saved', 'queued'].includes(qc.status) && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onIssueOpen(true)}>⚠ Issue?</button>}
+        {['saved', 'queued', 'duplicate'].includes(qc.status) && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onIssueOpen(true)}>⚠ Issue?</button>}
         {['saved', 'queued', 'wrong', 'skipped', 'error'].includes(qc.status) && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" onClick={onChange}>✏️ Change</button>}
         {qc.status !== 'saving' && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>✕ Close</button>}
       </div>
