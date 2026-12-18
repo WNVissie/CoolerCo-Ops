@@ -39,6 +39,7 @@ export default function Scan({ field = false }) {
   const [type, setType] = useState('stocktake')
   const [found, setFound] = useState({}) // condition, brand, variant, serial, ext
   const [notes, setNotes] = useState('')
+  const [issues, setIssues] = useState([]) // full scan: issues ticked (a note only, status unchanged)
   const [photos, setPhotos] = useState([]) // { slot, path, url }
   const [gps, setGps] = useState(undefined) // undefined = asking, null = none
   const [recent, setRecent] = useState([])
@@ -132,7 +133,7 @@ export default function Scan({ field = false }) {
 
   function reset() {
     photos.forEach(p => p.url && URL.revokeObjectURL(p.url)) // release on-screen previews
-    setAsset(null); setLabelReason(null); setCode(''); setNotes(''); setExpected(null); setPhotos([]); setFound({}); setGps(undefined); touchId.current = null
+    setAsset(null); setLabelReason(null); setCode(''); setNotes(''); setIssues([]); setExpected(null); setPhotos([]); setFound({}); setGps(undefined); touchId.current = null
   }
 
   // Find an asset by any code (online: assets_live · no signal: the list saved on this phone)
@@ -239,7 +240,7 @@ export default function Scan({ field = false }) {
       id: touchId.current, tenant_id: TENANT,
       bar_code: asset.bar_code, local_code: asset.local_code, asset_name: asset.name,
       warehouse_id: whRow.id, warehouse_name: loc?.label || WH_NAMES[wh], location_id: locId, bay, scan_type: type,
-      scanned_by: user?.email || 'ops-hub', scanned_by_user_id: user?.id || null, notes: notes.trim() || null,
+      scanned_by: user?.email || 'ops-hub', scanned_by_user_id: user?.id || null, notes: [issues.length && 'Issue: ' + issues.join('; '), notes.trim()].filter(Boolean).join(' · ') || null,
       com_location: comLocation, external_status: found.ext || autoExt,
       condition_found: found.condition || null, brand_found: found.brand || null,
       product_variant_found: found.variant || null, product_base_found: model?.base || asset.product_base || null,
@@ -334,7 +335,7 @@ export default function Scan({ field = false }) {
     const a = card.asset
     setMode('full'); setCam(false); setQc(null); setMsg(null)
     touchId.current = crypto.randomUUID()
-    setAsset(a); setCode(a.bar_code || a.name); setPhotos([]); setNotes('')
+    setAsset(a); setCode(a.bar_code || a.name); setPhotos([]); setNotes(''); setIssues(card.issues || [])
     setFound({ condition: a.condition || '', brand: a.brand_hierarchy || '', variant: a.product_variant || '', serial: a.serial_number || '', ext: '' })
     setWs(card.ws); setLocId(card.place.id); setExpected(card.chk || null)
     setBay(SCAN_BAYS.some(b => b.key === card.expBay) ? card.expBay : '')
@@ -554,6 +555,10 @@ export default function Scan({ field = false }) {
                       )}
                     </div>
 
+                    <div className="field-lbl" style={{ marginTop: 10 }}>⚠ Issues (a note only, the status stays as it is)</div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {SCAN_ISSUES.map(i => <button key={i} type="button" className={`seg-btn${issues.includes(i) ? ' on' : ''}`} onClick={() => setIssues(issues.includes(i) ? issues.filter(x => x !== i) : [...issues, i])}>{issues.includes(i) ? '☑' : '☐'} {i}</button>)}
+                    </div>
                     <div className="field-lbl" style={{ marginTop: 10 }}>💬 Comments (sent to COM as Short Notes)</div>
                     <textarea className="field-ctrl" rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. Plate damaged, decal peeling" />
                     <div className="text3" style={{ fontSize: 10.5, marginTop: 4 }}>
