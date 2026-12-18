@@ -304,15 +304,18 @@ export default function Scan({ field = false }) {
     if (card.areaOk === false || card.whOk === false) { buzz(true); setQc({ ...card, status: 'wrong' }); return }
     buzz(false); await quickSave(card)
   }
-  async function quickSave(card) {
+  // issues: ticked after the scan (no barcode, rusted inside …). Saved as a newer scan of the same cooler with
+  // the issues in its note — kept for reference only; the cooler's status does not change (e.g. stays RTW).
+  async function quickSave(card, issues = []) {
     const a = card.asset, comLoc = `RTMA ${WH_NAMES[card.place.warehouse_code]} ${card.ws ? 'WS' : 'WH'}`
-    setQc({ ...card, status: 'saving' })
+    if (issues.length) card = { ...card, id: crypto.randomUUID() }
+    setQc({ ...card, status: 'saving', issueOpen: false })
     const row = {
       id: card.id, tenant_id: TENANT,
       bar_code: a.bar_code || a.name, local_code: a.local_code, asset_name: a.name,
       warehouse_id: card.whRow.id, warehouse_name: card.place.label, location_id: card.place.id,
       bay: SCAN_BAYS.some(b => b.key === card.expBay) ? card.expBay : null, scan_type: 'stocktake',
-      scanned_by: me?.email || 'ops-hub', scanned_by_user_id: me?.id || null, notes: null,
+      scanned_by: me?.email || 'ops-hub', scanned_by_user_id: me?.id || null, notes: issues.length ? 'Issue: ' + issues.join('; ') : null,
       com_location: comLoc, external_status: comLoc === a.assign_account ? 'Asset Found in Expected Location' : 'Asset Not in Expected Location',
       condition_found: a.condition || null, brand_found: a.brand_hierarchy || null,
       product_variant_found: a.product_variant || null, product_base_found: a.product_base || null, serial_found: a.serial_number || null,
@@ -323,7 +326,7 @@ export default function Scan({ field = false }) {
       created_at: new Date().toISOString(),
     }
     const res = await persist(row, [], a.bar_code || a.name)
-    setQc({ ...card, status: res.error ? 'error' : res.queued ? 'queued' : 'saved', text: res.error, accepted: card.areaOk === false || card.whOk === false })
+    setQc({ ...card, status: res.error ? 'error' : res.queued ? 'queued' : 'saved', text: res.error, accepted: card.areaOk === false || card.whOk === false, issues: res.error ? card.issues : (issues.length ? issues : card.issues) })
     if (!res.error) loadRecent()
   }
   // ✏️ Change → the full scan, prefilled (saving it adds a newer scan; the latest scan counts)
@@ -413,10 +416,10 @@ export default function Scan({ field = false }) {
                     <input ref={inputRef} autoFocus enterKeyHint="search" autoComplete="off" placeholder="or type / hand-scanner, then Enter" value={code} onChange={e => { timer.current.onChange(e.target.value); setCode(e.target.value) }} />
                   </div>
                 </form>
-                {cam && <CameraScan continuous paused={qc?.status === 'wrong' || qc?.status === 'looking'} onClose={() => setCam(false)} onResult={txt => quickScan(txt, 'camera')}>
-                  {qc && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} dark />}
+                {cam && <CameraScan continuous paused={qc?.status === 'wrong' || qc?.status === 'looking' || !!qc?.issueOpen} onClose={() => setCam(false)} onResult={txt => quickScan(txt, 'camera')}>
+                  {qc && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} dark />}
                 </CameraScan>}
-                {qc && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} />}
+                {qc && !cam && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} />}
                 <PlaceLegend />
               </>
             ) : (<>
@@ -614,8 +617,28 @@ export default function Scan({ field = false }) {
   )
 }
 
+// Issues a scanner can tick after a quick scan — a note for reference, the status does not change
+const SCAN_ISSUES = ['No barcode', 'Requires branding', 'Rusted inside', 'No baskets', 'No doors', 'Cosmetics required']
+
+function IssuePicker({ initial = [], onSave, onCancel }) {
+  const [sel, setSel] = useState(initial)
+  const flip = i => setSel(sel.includes(i) ? sel.filter(x => x !== i) : [...sel, i])
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {SCAN_ISSUES.map(i => <button key={i} type="button" className={`seg-btn${sel.includes(i) ? ' on' : ''}`} onClick={() => flip(i)}>{sel.includes(i) ? '☑' : '☐'} {i}</button>)}
+      </div>
+      <div style={{ fontSize: 11, marginTop: 4 }}>Saved as a note on this scan. The cooler's status stays as it is.</div>
+      <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={!sel.length} onClick={() => onSave(sel)}>💾 Save with note</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  )
+}
+
 // The compact quick-scan card. Badge = where the asset IS now (the area it was just scanned in) · bay from its COM status.
-function QuickCard({ qc, onAccept, onSkip, onChange, dark = false }) {
+function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, dark = false }) {
   if (qc.status === 'looking') return <div className={`quick-card${dark ? ' dark' : ''}`}><span className="spinner" /> Looking up {qc.code}…</div>
   if (qc.status === 'notfound') return <div className={`quick-card bad${dark ? ' dark' : ''}`}><b>❓ {qc.text}</b><div className="mono" style={{ fontSize: 11 }}>{String(qc.code).slice(0, 80)}</div></div>
   const a = qc.asset, bay = BAYS.find(b => b.key === qc.expBay)
@@ -645,12 +668,14 @@ function QuickCard({ qc, onAccept, onSkip, onChange, dark = false }) {
         {qc.areaOk === false && <div>⚠ By its status it belongs in <b>{qc.chk?.expected_location}</b>.</div>}
         {qc.chk?.scanned_location && <div className="text3">Last CoolerCo scan: {qc.chk.scanned_location}</div>}
       </div>}
-      <div style={{ fontSize: 11, marginTop: 4 }}>{state[1]}</div>
+      <div style={{ fontSize: 11, marginTop: 4 }}>{state[1]}{qc.issues?.length && ['saved', 'queued'].includes(qc.status) ? ` · 📝 ${qc.issues.join(', ')}` : ''}</div>
+      {qc.issueOpen && <IssuePicker initial={qc.issues || []} onSave={onIssues} onCancel={() => onIssueOpen(false)} />}
       {qc.label && <LabelPrompt key={qc.id} asset={a} reason={qc.label} dark={dark} />}
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
         {qc.status === 'wrong' && <><button type="button" className="btn btn-primary btn-sm" onClick={onAccept}>✓ Accept here</button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onSkip}>Skip</button></>}
-        {['saved', 'queued', 'wrong', 'skipped', 'error'].includes(qc.status) && <button type="button" className="btn btn-ghost btn-sm" onClick={onChange}>✏️ Change</button>}
+        {['saved', 'queued'].includes(qc.status) && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onIssueOpen(true)}>⚠ Issue?</button>}
+        {['saved', 'queued', 'wrong', 'skipped', 'error'].includes(qc.status) && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" onClick={onChange}>✏️ Change</button>}
       </div>
     </div>
   )
