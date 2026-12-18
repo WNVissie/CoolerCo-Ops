@@ -80,6 +80,8 @@ export default function Scan({ field = false }) {
 
   // ⚡ Quick scan: scan → compact card → saved. ✏️ Change opens the full scan.
   const [mode, setMode] = useState(() => keep('cc_scan_mode', 'quick'))
+  const [quickBay, setQuickBay] = useState(() => keep('cc_scan_bay', '')) // ⚡ the bay being scanned ('' = any bay)
+  useEffect(() => put('cc_scan_bay', quickBay), [quickBay])
   const [scanLoc, setScanLoc] = useState(() => keep('cc_scan_loc', '')) // where the scanner is standing (building/area)
   const [quickWs, setQuickWs] = useState(() => keep('cc_scan_ws', '0') === '1')
   const [qc, setQc] = useState(null) // the last quick-scan card
@@ -322,13 +324,14 @@ export default function Scan({ field = false }) {
       expBay: bayForStatus(a.asset_status),
       areaOk: chk?.expected_location_id ? chk.expected_location_id === scanPlace.id : null, // location rules
       whOk: comWh ? comWh === WH_NAMES[wh] : false, // COM: is it booked to this warehouse at all?
+      bayIn: quickBay || null, bayOk: quickBay ? bayForStatus(a.asset_status) === quickBay : null, // the bay chosen above vs its COM status
       label: fromPhone ? null : labelNeed(a, matchedBy, how), // 🏷 label did not scan → offer to print
     }
     if (!card.label && !fromPhone) labelAfterScan(a)
     // 🔁 Duplicate scan: this cooler was already scanned today (any user, any warehouse) → not saved again unless asked
     const dup = await scannedToday(a)
     if (dup) { buzz(true); setQc({ ...card, status: 'duplicate', dup }); return }
-    if (card.areaOk === false || card.whOk === false) { buzz(true); setQc({ ...card, status: 'wrong' }); return }
+    if (card.areaOk === false || card.whOk === false || card.bayOk === false) { buzz(true); setQc({ ...card, status: 'wrong' }); return }
     await quickSave(card)
   }
   // issues: ticked after the scan (no barcode, rusted inside …). Saved as a newer scan of the same cooler with
@@ -352,13 +355,13 @@ export default function Scan({ field = false }) {
       id: card.id, tenant_id: TENANT,
       bar_code: a.bar_code || a.name, local_code: a.local_code, asset_name: a.name,
       warehouse_id: card.whRow.id, warehouse_name: card.place.label, location_id: card.place.id,
-      bay: SCAN_BAYS.some(b => b.key === card.expBay) ? card.expBay : null, scan_type: 'stocktake',
+      bay: card.bayIn || (SCAN_BAYS.some(b => b.key === card.expBay) ? card.expBay : null), scan_type: 'stocktake',
       scanned_by: me?.email || 'ops-hub', scanned_by_user_id: me?.id || null, notes: issues.length ? 'Issue: ' + issues.join('; ') : null, issues: issues.length ? issues : null,
       com_location: comLoc, external_status: comLoc === a.assign_account ? 'Asset Found in Expected Location' : 'Asset Not in Expected Location',
       condition_found: a.condition || null, brand_found: a.brand_hierarchy || null,
       product_variant_found: a.product_variant || null, product_base_found: a.product_base || null, serial_found: a.serial_number || null,
       latitude: gpsRef.current?.lat ?? null, longitude: gpsRef.current?.lng ?? null, photo_paths: [],
-      expected_bay: card.expBay, bay_ok: null, // quick scan does not check the bay
+      expected_bay: card.expBay, bay_ok: card.bayOk, // checked only when a bay is chosen above
       expected_location_id: card.chk?.expected_location_id || null,
       location_ok: card.areaOk === false || card.whOk === false ? false : card.areaOk,
       created_at: new Date().toISOString(),
@@ -371,7 +374,7 @@ export default function Scan({ field = false }) {
       setLastOk({ code: a.bar_code || a.name, at: row.created_at, n, queued: res.queued })
       buzz(false)
     } else buzz(true)
-    setQc({ ...card, status: res.error ? 'error' : res.queued ? 'queued' : 'saved', text: res.error, accepted: card.areaOk === false || card.whOk === false, issues: res.error ? card.issues : (issues.length ? issues : card.issues) })
+    setQc({ ...card, status: res.error ? 'error' : res.queued ? 'queued' : 'saved', text: res.error, accepted: card.areaOk === false || card.whOk === false || card.bayOk === false, issues: res.error ? card.issues : (issues.length ? issues : card.issues) })
     if (!res.error) loadRecent()
   }
   // ✏️ Change → the full scan, prefilled (saving it adds a newer scan; the latest scan counts)
@@ -434,7 +437,7 @@ export default function Scan({ field = false }) {
             {mode === 'quick' ? (
               <>
                 <details className="sec" open={!scanPlace}>
-                  <summary>📍 Scanning in: {scanPlace ? <b>{scanPlace.label}{quickWs ? ' · Workshop' : ''}</b> : <span className="tag tag-orange">choose first</span>}</summary>
+                  <summary>📍 Scanning in: {scanPlace ? <b>{scanPlace.label}{quickWs ? ' · Workshop' : ''}{quickBay ? ` · ${BAYS.find(b => b.key === quickBay)?.icon} ${BAYS.find(b => b.key === quickBay)?.label}` : ''}</b> : <span className="tag tag-orange">choose first</span>}</summary>
                   <div className="sec-body">
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <select className="field-ctrl" style={{ flex: 1, minWidth: 140 }} value={wh} onChange={e => { setWh(e.target.value); setScanLoc('') }}>
@@ -445,6 +448,11 @@ export default function Scan({ field = false }) {
                         <button type="button" className={`seg-btn${!quickWs ? ' on' : ''}`} onClick={() => setQuickWs(false)}>🏬 WH</button>
                         <button type="button" className={`seg-btn${quickWs ? ' on' : ''}`} onClick={() => setQuickWs(true)}>🛠 WS</button>
                       </div>
+                    </div>
+                    <div className="field-lbl" style={{ marginTop: 8 }}>🎨 Bay you are scanning</div>
+                    <div className="seg" style={{ flexWrap: 'wrap' }}>
+                      <button type="button" className={`seg-btn${!quickBay ? ' on' : ''}`} onClick={() => setQuickBay('')}>Any bay</button>
+                      {SCAN_BAYS.map(b => <button type="button" key={b.key} className={`seg-btn${quickBay === b.key ? ' on' : ''}`} onClick={() => setQuickBay(b.key)}>{b.icon} {b.label}</button>)}
                     </div>
                     <div className="bay-pick" style={{ marginTop: 8 }}>
                       {locs.filter(l => l.warehouse_code === wh).map(l => (
@@ -695,6 +703,10 @@ function LastOkStrip({ last, dark = false }) {
   </div>
 }
 
+// Card border = the bay colour of the cooler's COM status (Receiving red, Repair orange, Ready green …)
+const BAY_BORDER = { red: 'var(--red)', orange: 'var(--orange)', green: 'var(--green)', yellow: '#eab308', blue: 'var(--blue)', purple: 'var(--purple)', neutral: '#6b7280' }
+const bayBorder = key => ({ border: `3px solid ${BAY_BORDER[BAYS.find(b => b.key === key)?.color] || BAY_BORDER.neutral}` })
+
 const isOkFlash = qc => ['saved', 'queued'].includes(qc.status) && !qc.accepted && !qc.issueOpen && !qc.label
 
 // The compact quick-scan card. Badge = where the asset IS now (the area it was just scanned in) · bay from its COM status.
@@ -704,7 +716,7 @@ function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, onCl
     <div style={{ display: 'flex', marginTop: 6 }}><button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>✕ Close</button></div></div>
   const a = qc.asset, bay = BAYS.find(b => b.key === qc.expBay)
   if (isOkFlash(qc)) return (
-    <div className={`quick-card ok${dark ? ' dark' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <div className={`quick-card${dark ? ' dark' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 10, ...bayBorder(qc.expBay) }}>
       <span style={{ fontSize: 34 }}>✅</span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--green)' }}>OK</div>
@@ -713,12 +725,12 @@ function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, onCl
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => onIssueOpen(true)}>⚠ Issue?</button>
     </div>
   )
-  const wrong = qc.areaOk === false || qc.whOk === false
+  const wrong = qc.areaOk === false || qc.whOk === false || qc.bayOk === false
   const state = { saving: ['⏳', 'Saving…'], saved: ['✅', qc.accepted ? 'Saved — accepted in this place (exception)' : 'Saved'], queued: ['📵', 'Saved on this phone — sends by itself'],
     error: ['⚠', 'Not saved: ' + (qc.text || '')], wrong: ['⚠', 'Wrong place — accept here?'],
     duplicate: ['🔁', `Duplicate scan: already scanned today at ${qc.dup ? new Date(qc.dup.at).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Johannesburg' }) : ''} by ${qc.dup?.by || ''}${qc.dup?.where ? ' · ' + qc.dup.where : ''}. Not saved again.`], skipped: ['⏭', 'Skipped — not saved'] }[qc.status] || ['', '']
   return (
-    <div className={`quick-card${qc.status === 'error' ? ' bad' : qc.status === 'duplicate' ? ' warn' : wrong && qc.status !== 'saved' ? ' bad' : wrong ? ' warn' : ' ok'}${dark ? ' dark' : ''}`}>
+    <div className={`quick-card${qc.status === 'error' ? ' bad' : qc.status === 'duplicate' ? ' warn' : wrong && qc.status !== 'saved' ? ' bad' : wrong ? ' warn' : ''}${dark ? ' dark' : ''}`} style={bayBorder(qc.expBay)}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
         <PlaceBadge area={qc.ws ? 'WS' : qc.place?.area} bay={qc.expBay} size={40} title="Where it is now" />
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -738,9 +750,10 @@ function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, onCl
           ? <div style={{ fontSize: 13 }}>⛔ <b>Wrong warehouse</b> — this asset belongs to <b>{String(a.assign_account).replace(/^RTMA\s+|\s+W[HS]$/gi, '')}</b> ({a.assign_account}).</div>
           : <div style={{ fontSize: 13 }}>⛔ <b>Not RTMA stock</b> — COM has it at <b>{a.points_of_sale || a.assign_account || a.asset_location || 'another location'}</b>.</div>)}
         {qc.areaOk === false && <div>⚠ By its status it belongs in <b>{qc.chk?.expected_location}</b>.</div>}
+        {qc.bayOk === false && <div style={{ fontSize: 13 }}>🎨 <b>Wrong bay</b> — you are scanning {BAYS.find(b => b.key === qc.bayIn)?.icon} {BAYS.find(b => b.key === qc.bayIn)?.label}, but its status <b>{a.asset_status}</b> belongs in {bay?.icon} <b>{bay?.label}</b>.</div>}
         {qc.chk?.scanned_location && <div className="text3">Last CoolerCo scan: {qc.chk.scanned_location}</div>}
       </div>}
-      <div style={{ fontSize: 11, marginTop: 4 }}>{state[1]}{qc.issues?.length && ['saved', 'queued'].includes(qc.status) ? ` · 📝 ${qc.issues.join(', ')}` : ''}</div>
+      <div style={{ fontSize: 12, fontWeight: 600, marginTop: 4, color: ['saved', 'queued'].includes(qc.status) && !qc.accepted ? 'var(--green)' : qc.status === 'saving' ? undefined : 'var(--red)' }}>{state[1]}{qc.issues?.length && ['saved', 'queued'].includes(qc.status) ? ` · 📝 ${qc.issues.join(', ')}` : ''}</div>
       {qc.issueOpen && <IssuePicker initial={qc.issues || []} onSave={onIssues} onCancel={() => onIssueOpen(false)} />}
       {qc.label && <LabelPrompt key={qc.id} asset={a} reason={qc.label} dark={dark} />}
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
