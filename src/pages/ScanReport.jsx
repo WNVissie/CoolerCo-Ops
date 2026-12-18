@@ -83,27 +83,41 @@ export default function ScanReport() {
     ;(async () => {
       const [{ data: whs }, { data: t, error }] = await Promise.all([
         supabase.from('warehouses').select('id,code'),
-        supabase.from('coolerco_asset_touch').select('bar_code,asset_name,issues,warehouse_id,created_at')
+        supabase.from('coolerco_asset_touch').select('bar_code,asset_name,local_code,issues,warehouse_id,warehouse_name,bay,expected_bay,bay_ok,location_ok,scanned_by,created_at')
           .not('issues', 'is', null).gte('created_at', from + 'T00:00:00+02:00').lte('created_at', to + 'T23:59:59+02:00')
           .order('created_at', { ascending: false }).limit(20000),
       ])
       if (!live) return
       if (error) { setIssueCounts({ missing: /issues/i.test(error.message), list: [], coolers: 0 }); return }
       const code = Object.fromEntries((whs || []).map(w => [w.id, w.code]))
-      const seen = new Set(), per = {}
+      const seen = new Set(), per = {}, rows = []
       for (const r of t || []) {
         if (wh && code[r.warehouse_id] !== wh) continue
         const key = r.bar_code || r.asset_name
         if (seen.has(key)) continue // latest scan per cooler
-        seen.add(key)
+        seen.add(key); rows.push(r)
         for (const i of r.issues || []) per[i] = (per[i] || 0) + 1
       }
       const list = [...SCAN_ISSUES, ...Object.keys(per).filter(i => !SCAN_ISSUES.includes(i))].map(i => [i, per[i] || 0])
-      setIssueCounts({ list, coolers: seen.size })
+      setIssueCounts({ list, coolers: seen.size, rows })
     })()
     return () => { live = false }
   }, [from, to, wh, reload])
   const maxIssue = Math.max(1, ...(issueCounts?.list || []).map(x => x[1]))
+  const [issuePick, setIssuePick] = useState('') // exception list: one issue, or all
+  const issueRows = (issueCounts?.rows || []).filter(r => !issuePick || r.issues?.includes(issuePick))
+  async function exportIssues() {
+    const XLSX = await import('xlsx')
+    const list = issueRows.map(r => ({
+      'Scanned at': new Date(r.created_at).toLocaleString('en-ZA', { hour12: false }), Warehouse: r.warehouse_name || '', Barcode: r.bar_code || '', 'Local code': r.local_code || '',
+      Asset: r.asset_name || '', Bay: r.bay || '', 'Status bay': r.expected_bay || '', 'Wrong bay': r.bay_ok === false ? 'Yes' : '', 'Wrong area': r.location_ok === false ? 'Yes' : '',
+      Issues: (r.issues || []).join('; '), 'Scanned by': r.scanned_by || '',
+    }))
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(issueCounts.list.map(([i, n]) => ({ Issue: i, Coolers: n }))), 'Issue counts')
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(list), 'Coolers with issues')
+    XLSX.writeFile(wb, `CoolerCo_Scan_Issues_${wh || 'ALL'}_${from}_to_${to}${issuePick ? '_' + issuePick.replace(/\s+/g, '-') : ''}.xlsx`)
+  }
 
   // ✅ Moved to correct area: records a new CoolerCo scan in the area where the asset belongs.
   // Status "Internal" = a move inside the warehouse — never sent to COM. The latest scan counts, so the exception clears.
@@ -248,10 +262,28 @@ export default function ScanReport() {
             {!issueCounts ? <div className="load-state"><span className="spinner" /> Counting issues…</div>
               : issueCounts.missing ? <div className="text3">Issue counts need database script 089.</div>
               : !issueCounts.coolers ? <div className="text3">No issues ticked in this period{wh ? ` at ${WH_NAMES[wh]}` : ''}.</div>
-              : issueCounts.list.map(([i, n]) => (
-                <div key={i} className="wh-row"><div className="wh-name">{i}</div>
-                  <div className="wh-bar-wrap"><div className="wh-bar" style={{ width: (n / maxIssue) * 100 + '%' }} /></div>
-                  <div className="wh-qty">{num(n)}</div></div>))}
+              : <>
+                {issueCounts.list.map(([i, n]) => (
+                  <div key={i} className="wh-row" style={{ cursor: n ? 'pointer' : 'default', outline: issuePick === i ? '2px solid var(--accent)' : 'none', borderRadius: 6 }} onClick={() => n && setIssuePick(issuePick === i ? '' : i)} title="Tap to list these coolers">
+                    <div className="wh-name">{i}</div>
+                    <div className="wh-bar-wrap"><div className="wh-bar" style={{ width: (n / maxIssue) * 100 + '%' }} /></div>
+                    <div className="wh-qty">{num(n)}</div></div>))}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '10px 0 6px', flexWrap: 'wrap' }}>
+                  <b>📋 Exceptions: {num(issueRows.length)} cooler(s){issuePick ? ` with "${issuePick}"` : ' with issues'}</b>
+                  {issuePick && <button className="btn btn-ghost btn-sm" onClick={() => setIssuePick('')}>Show all issues</button>}
+                  <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={exportIssues} disabled={!issueRows.length}>⬇ Excel</button>
+                </div>
+                <div style={{ overflowX: 'auto' }}><table className="tbl">
+                  <thead><tr><th>Scanned</th><th>Barcode</th><th>Warehouse</th><th>Bay</th><th>Issues</th><th>By</th></tr></thead>
+                  <tbody>{issueRows.slice(0, 300).map(r => (
+                    <tr key={(r.bar_code || r.asset_name) + r.created_at}>
+                      <td>{fmtT(r.created_at)}</td><td className="mono">{r.bar_code || r.asset_name}</td><td>{r.warehouse_name || '—'}</td>
+                      <td>{r.bay || '—'}{r.bay_ok === false ? <span className="tag tag-orange" style={{ marginLeft: 4 }}>wrong bay</span> : null}{r.location_ok === false ? <span className="tag tag-red" style={{ marginLeft: 4 }}>wrong area</span> : null}</td>
+                      <td>{(r.issues || []).join(', ')}</td><td className="trunc" style={{ maxWidth: 140 }}>{r.scanned_by || '—'}</td>
+                    </tr>))}</tbody>
+                </table></div>
+                {issueRows.length > 300 && <div className="text3" style={{ fontSize: 10.5 }}>Showing 300 of {num(issueRows.length)}. The Excel file has them all.</div>}
+              </>}
             <div className="text3" style={{ fontSize: 10.5, marginTop: 4 }}>For reference only: ticking an issue does not change the cooler's status.</div>
           </div>
         </details>
