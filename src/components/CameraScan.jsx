@@ -17,6 +17,9 @@ export default function CameraScan({ onResult, onClose, continuous = false, paus
   const pausedRef = useRef(paused)
   const last = useRef({ text: '', at: 0 })
   const resume = useRef(() => {})
+  const photoRef = useRef(null)
+  const finishRef = useRef(() => {})
+  const [photoMsg, setPhotoMsg] = useState(null)
   const onResultRef = useRef(onResult)
   onResultRef.current = onResult // latest handler without restarting the camera on every render
   useEffect(() => { pausedRef.current = paused }, [paused])
@@ -34,6 +37,7 @@ export default function CameraScan({ onResult, onClose, continuous = false, paus
       onResultRef.current(t)
       setTimeout(() => { done.current = false; resume.current() }, 1200)
     }
+    finishRef.current = finish
     ;(async () => {
       try {
         const native = 'BarcodeDetector' in window && (await window.BarcodeDetector.getSupportedFormats?.() || []).includes('qr_code')
@@ -103,6 +107,22 @@ export default function CameraScan({ onResult, onClose, continuous = false, paus
     return () => { alive = false; stop.current() }
   }, [continuous]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Small or slightly blurred plates: take a still photo with the phone's camera and read that instead
+  async function onPhoto(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setPhotoMsg('Reading the photo…')
+    try {
+      const { readPhoto } = await import('../lib/zxingReader')
+      const text = await readPhoto(file)
+      if (text) { setPhotoMsg(null); finishRef.current(text) }
+      else setPhotoMsg('No barcode found in the photo. Try again from a little further away, or close and type the number printed under the barcode.')
+    } catch (err) {
+      setPhotoMsg('Could not read the photo: ' + (err?.message || err))
+    }
+  }
+
   async function toggleTorch() {
     const track = videoRef.current?.srcObject?.getVideoTracks?.()[0]
     if (!track) return
@@ -119,8 +139,12 @@ export default function CameraScan({ onResult, onClose, continuous = false, paus
       </div>
       {children && <div className="cam-card">{children}</div>}
       <div className="cam-bottom">
-        {err ? <div className="cam-err">{err}</div> : <small>Hold steady about 10–20 cm away · it reads automatically</small>}
-        {torch !== null && <button className="cam-btn" onClick={toggleTorch}>{torch ? '🔦 Light off' : '🔦 Light on'}</button>}
+        {err ? <div className="cam-err">{err}</div> : <small>{photoMsg || 'Hold steady about 10–20 cm away · it reads automatically'}</small>}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <button className="cam-btn" onClick={() => photoRef.current?.click()}>📸 Not reading? Take a photo</button>
+          {torch !== null && <button className="cam-btn" onClick={toggleTorch}>{torch ? '🔦 Light off' : '🔦 Light on'}</button>}
+        </div>
+        <input ref={photoRef} type="file" accept="image/*" capture="environment" hidden onChange={onPhoto} />
       </div>
     </div>
   )

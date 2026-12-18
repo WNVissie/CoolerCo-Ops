@@ -19,6 +19,15 @@ const FORMATS = ['QRCode', 'Code128', 'Code39', 'Code93', 'EAN-13', 'EAN-8', 'UP
 // Read one code from an ImageData (already cropped to the scan frame)
 export async function readFrame(imageData) {
   await loadReader()
-  const res = await readBarcodes(imageData, { tryHarder: true, tryRotate: true, formats: FORMATS, maxNumberOfSymbols: 1 })
+  // tryInvert: light bars etched on a dark metal plate; minLineCount 1: a slightly blurred 1D code
+  // still reads from one clean line across it (default needs two)
+  const res = await readBarcodes(imageData, { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, minLineCount: 1, formats: FORMATS, maxNumberOfSymbols: 1 })
+  return res.find(r => r.isValid && r.text)?.text || null
+}
+
+// Read one code from a still photo (the phone's own camera app: sharper focus up close than live video)
+export async function readPhoto(blob) {
+  await loadReader()
+  const res = await readBarcodes(blob, { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, tryDenoise: true, minLineCount: 1, formats: FORMATS, maxNumberOfSymbols: 1 })
   return res.find(r => r.isValid && r.text)?.text || null
 }
