@@ -2,14 +2,14 @@ import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import Topbar from '../components/Topbar'
 import { supabase } from '../lib/supabase'
-import { fmt, num, BAYS, WAREHOUSES, WH_NAMES, bayForStatus, condColor, CONDITIONS, SMARTSCAN_URL } from '../lib/helpers'
+import { fmt, num, BAYS, WAREHOUSES, WH_NAMES, bayForStatus, condColor, CONDITIONS, SMARTSCAN_URL, SCAN_ISSUES } from '../lib/helpers'
 import { compressImage, getGps } from '../lib/photos'
 import { whereIs } from './Assets'
 import CameraScan, { codeCandidates } from '../components/CameraScan'
 import PlaceBadge, { PlaceLegend } from '../components/PlaceBadge'
 import LabelPrompt, { labelAfterScan } from '../components/LabelPrompt'
 import { entryTimer, labelNeed } from '../lib/labels'
-import { dbScanType, queueAdd, queueAll, flushQueue, startAutoFlush, isNetErr, offlineLookup, cachedQuery, saveWarehouseAssets, savedAssetsInfo, storageUsed } from '../lib/offline'
+import { insertTouch, queueAdd, queueAll, flushQueue, startAutoFlush, isNetErr, offlineLookup, cachedQuery, saveWarehouseAssets, savedAssetsInfo, storageUsed } from '../lib/offline'
 
 // Bay scan = COM Asset Touch. Saves to public.coolerco_asset_touch (CoolerCo table).
 // Sent to COM (CSV, see /scan/export): location, condition, brand, model, serial, external status, comments.
@@ -240,7 +240,7 @@ export default function Scan({ field = false }) {
       id: touchId.current, tenant_id: TENANT,
       bar_code: asset.bar_code, local_code: asset.local_code, asset_name: asset.name,
       warehouse_id: whRow.id, warehouse_name: loc?.label || WH_NAMES[wh], location_id: locId, bay, scan_type: type,
-      scanned_by: user?.email || 'ops-hub', scanned_by_user_id: user?.id || null, notes: [issues.length && 'Issue: ' + issues.join('; '), notes.trim()].filter(Boolean).join(' · ') || null,
+      scanned_by: user?.email || 'ops-hub', scanned_by_user_id: user?.id || null, notes: [issues.length && 'Issue: ' + issues.join('; '), notes.trim()].filter(Boolean).join(' · ') || null, issues: issues.length ? issues : null,
       com_location: comLocation, external_status: found.ext || autoExt,
       condition_found: found.condition || null, brand_found: found.brand || null,
       product_variant_found: found.variant || null, product_base_found: model?.base || asset.product_base || null,
@@ -269,7 +269,7 @@ export default function Scan({ field = false }) {
         const { error } = await supabase.storage.from('coolerco-cases').upload(p.path, p.blob, { contentType: 'image/jpeg', upsert: true })
         if (error) throw error
       }
-      const { error } = await supabase.from('coolerco_asset_touch').insert({ ...row, scan_type: dbScanType(row.scan_type) })
+      const { error } = await insertTouch(row)
       if (error && error.code !== '23505') throw error
       return { queued: false }
     } catch (err) {
@@ -316,7 +316,7 @@ export default function Scan({ field = false }) {
       bar_code: a.bar_code || a.name, local_code: a.local_code, asset_name: a.name,
       warehouse_id: card.whRow.id, warehouse_name: card.place.label, location_id: card.place.id,
       bay: SCAN_BAYS.some(b => b.key === card.expBay) ? card.expBay : null, scan_type: 'stocktake',
-      scanned_by: me?.email || 'ops-hub', scanned_by_user_id: me?.id || null, notes: issues.length ? 'Issue: ' + issues.join('; ') : null,
+      scanned_by: me?.email || 'ops-hub', scanned_by_user_id: me?.id || null, notes: issues.length ? 'Issue: ' + issues.join('; ') : null, issues: issues.length ? issues : null,
       com_location: comLoc, external_status: comLoc === a.assign_account ? 'Asset Found in Expected Location' : 'Asset Not in Expected Location',
       condition_found: a.condition || null, brand_found: a.brand_hierarchy || null,
       product_variant_found: a.product_variant || null, product_base_found: a.product_base || null, serial_found: a.serial_number || null,
@@ -418,9 +418,9 @@ export default function Scan({ field = false }) {
                   </div>
                 </form>
                 {cam && <CameraScan continuous paused={qc?.status === 'wrong' || qc?.status === 'looking' || !!qc?.issueOpen} onClose={() => setCam(false)} onResult={txt => quickScan(txt, 'camera')}>
-                  {qc && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} dark />}
+                  {qc && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} onClose={() => setQc(null)} dark />}
                 </CameraScan>}
-                {qc && !cam && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} />}
+                {qc && !cam && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} onClose={() => setQc(null)} />}
                 <PlaceLegend />
               </>
             ) : (<>
@@ -622,8 +622,6 @@ export default function Scan({ field = false }) {
   )
 }
 
-// Issues a scanner can tick after a quick scan — a note for reference, the status does not change
-const SCAN_ISSUES = ['No barcode', 'Requires branding', 'Rusted inside', 'No baskets', 'No doors', 'Cosmetics required']
 
 function IssuePicker({ initial = [], onSave, onCancel }) {
   const [sel, setSel] = useState(initial)
@@ -643,9 +641,10 @@ function IssuePicker({ initial = [], onSave, onCancel }) {
 }
 
 // The compact quick-scan card. Badge = where the asset IS now (the area it was just scanned in) · bay from its COM status.
-function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, dark = false }) {
+function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, onClose, dark = false }) {
   if (qc.status === 'looking') return <div className={`quick-card${dark ? ' dark' : ''}`}><span className="spinner" /> Looking up {qc.code}…</div>
-  if (qc.status === 'notfound') return <div className={`quick-card bad${dark ? ' dark' : ''}`}><b>❓ {qc.text}</b><div className="mono" style={{ fontSize: 11 }}>{String(qc.code).slice(0, 80)}</div></div>
+  if (qc.status === 'notfound') return <div className={`quick-card bad${dark ? ' dark' : ''}`}><b>❓ {qc.text}</b><div className="mono" style={{ fontSize: 11 }}>{String(qc.code).slice(0, 80)}</div>
+    <div style={{ display: 'flex', marginTop: 6 }}><button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>✕ Close</button></div></div>
   const a = qc.asset, bay = BAYS.find(b => b.key === qc.expBay)
   const wrong = qc.areaOk === false || qc.whOk === false
   const state = { saving: ['⏳', 'Saving…'], saved: ['✅', qc.accepted ? 'Saved — accepted in this place (exception)' : 'Saved'], queued: ['📵', 'Saved on this phone — sends by itself'],
@@ -681,6 +680,7 @@ function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, dark
           <button type="button" className="btn btn-ghost btn-sm" onClick={onSkip}>Skip</button></>}
         {['saved', 'queued'].includes(qc.status) && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onIssueOpen(true)}>⚠ Issue?</button>}
         {['saved', 'queued', 'wrong', 'skipped', 'error'].includes(qc.status) && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" onClick={onChange}>✏️ Change</button>}
+        {qc.status !== 'saving' && !qc.issueOpen && <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>✕ Close</button>}
       </div>
     </div>
   )

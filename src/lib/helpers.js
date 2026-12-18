@@ -212,3 +212,6 @@ export const ASSET_STATUSES = [
   'To be Refurbished', 'Broken', 'To be Scrapped', 'In Transit', 'Missing', 'Assigned', 'UnAssigned',
 ]
 export const AREAS = ['RECEIVING', 'BAU', 'NCD', 'MAIN', 'WORKSHOP']
+
+// Issues a scanner can tick at a scan (coolerco_asset_touch.issues, 089) — reference only, the status does not change
+export const SCAN_ISSUES = ['No barcode', 'Requires branding', 'Rusted inside', 'No baskets', 'No doors', 'Cosmetics required']

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import Topbar from '../components/Topbar'
 import { supabase } from '../lib/supabase'
-import { fmt, num, condColor, WH_NAMES } from '../lib/helpers'
+import { fmt, num, condColor, WH_NAMES, SCAN_ISSUES } from '../lib/helpers'
 
 // Scan report by warehouse — which assets were scanned, where, when and with what result.
 // Server-side: coolerco_scan_report() (012, read only) does the counting for the whole period
@@ -73,6 +73,37 @@ export default function ScanReport() {
     return () => { live = false }
   }, [from, to, wh, source, result, dq, reload]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPick(new Set()), [from, to, wh, source, result, dq, reload])
+
+  // ⚠ Issues ticked at CoolerCo scans (089): coolers per issue in this period and warehouse.
+  // A cooler counts once per issue, by its latest scan that carries issues.
+  const [issueCounts, setIssueCounts] = useState(null)
+  useEffect(() => {
+    let live = true
+    setIssueCounts(null)
+    ;(async () => {
+      const [{ data: whs }, { data: t, error }] = await Promise.all([
+        supabase.from('warehouses').select('id,code'),
+        supabase.from('coolerco_asset_touch').select('bar_code,asset_name,issues,warehouse_id,created_at')
+          .not('issues', 'is', null).gte('created_at', from + 'T00:00:00+02:00').lte('created_at', to + 'T23:59:59+02:00')
+          .order('created_at', { ascending: false }).limit(20000),
+      ])
+      if (!live) return
+      if (error) { setIssueCounts({ missing: /issues/i.test(error.message), list: [], coolers: 0 }); return }
+      const code = Object.fromEntries((whs || []).map(w => [w.id, w.code]))
+      const seen = new Set(), per = {}
+      for (const r of t || []) {
+        if (wh && code[r.warehouse_id] !== wh) continue
+        const key = r.bar_code || r.asset_name
+        if (seen.has(key)) continue // latest scan per cooler
+        seen.add(key)
+        for (const i of r.issues || []) per[i] = (per[i] || 0) + 1
+      }
+      const list = [...SCAN_ISSUES, ...Object.keys(per).filter(i => !SCAN_ISSUES.includes(i))].map(i => [i, per[i] || 0])
+      setIssueCounts({ list, coolers: seen.size })
+    })()
+    return () => { live = false }
+  }, [from, to, wh, reload])
+  const maxIssue = Math.max(1, ...(issueCounts?.list || []).map(x => x[1]))
 
   // ✅ Moved to correct area: records a new CoolerCo scan in the area where the asset belongs.
   // Status "Internal" = a move inside the warehouse — never sent to COM. The latest scan counts, so the exception clears.
@@ -207,6 +238,21 @@ export default function ScanReport() {
                     {s.wrong_area > 0 && <span className="tag tag-red linkish" onClick={e => { e.stopPropagation(); setWh(s.code); setResult('wrong_area') }}>📍 {num(s.wrong_area)} wrong area</span>}
                   </div>
                 </div>))}</div>}
+          </div>
+        </details>
+
+        {/* ── Issues ticked at scans ── */}
+        <details className="sec" open>
+          <summary>⚠ Issues at scans {issueCounts && !issueCounts.missing ? `(${num(issueCounts.coolers)} coolers)` : ''}</summary>
+          <div className="sec-body">
+            {!issueCounts ? <div className="load-state"><span className="spinner" /> Counting issues…</div>
+              : issueCounts.missing ? <div className="text3">Issue counts need database script 089.</div>
+              : !issueCounts.coolers ? <div className="text3">No issues ticked in this period{wh ? ` at ${WH_NAMES[wh]}` : ''}.</div>
+              : issueCounts.list.map(([i, n]) => (
+                <div key={i} className="wh-row"><div className="wh-name">{i}</div>
+                  <div className="wh-bar-wrap"><div className="wh-bar" style={{ width: (n / maxIssue) * 100 + '%' }} /></div>
+                  <div className="wh-qty">{num(n)}</div></div>))}
+            <div className="text3" style={{ fontSize: 10.5, marginTop: 4 }}>For reference only: ticking an issue does not change the cooler's status.</div>
           </div>
         </details>
 

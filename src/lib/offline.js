@@ -42,6 +42,14 @@ export const isNetErr = e => /failed to fetch|networkerror|load failed|network r
 // Older app versions used count / receive / move — translate so those saved scans still go through.
 export const SCAN_TYPE_DB = { count: 'stocktake', receive: 'receiving', move: 'daily', quick: 'stocktake' }
 export const dbScanType = t => SCAN_TYPE_DB[t] || t
+// Insert one scan. A database without script 089 has no issues column: save again without it (the note keeps the text).
+export async function insertTouch(row) {
+  const r = { ...row, scan_type: dbScanType(row.scan_type) }
+  if (!r.issues?.length) delete r.issues
+  let res = await supabase.from('coolerco_asset_touch').insert(r)
+  if (res.error && r.issues && /issues/i.test(res.error.message || '')) { delete r.issues; res = await supabase.from('coolerco_asset_touch').insert(r) }
+  return res
+}
 
 // Field app rows sent as-is (id made on the phone → sending twice is harmless)
 const QUEUE_TABLE = {
@@ -63,7 +71,7 @@ export async function flushQueue() {
             const { error } = await supabase.storage.from('coolerco-cases').upload(p.path, p.blob, { contentType: 'image/jpeg', upsert: true })
             if (error) throw error
           }
-          const { error } = await supabase.from('coolerco_asset_touch').insert({ ...it.row, scan_type: dbScanType(it.row.scan_type) })
+          const { error } = await insertTouch(it.row)
           if (error && error.code !== '23505') throw error // 23505 = already there (sent before) → fine
         } else if (QUEUE_TABLE[it.type]) {
           // Field app taps / job card (031). Photos + signature first, then the row; the id was made on the phone.

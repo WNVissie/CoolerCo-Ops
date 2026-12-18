@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 // Full-screen camera scanner for QR codes and normal barcodes.
 // Uses the phone's built-in reader (BarcodeDetector, Android Chrome) when available,
@@ -129,24 +130,29 @@ export default function CameraScan({ onResult, onClose, continuous = false, paus
     try { await track.applyConstraints({ advanced: [{ torch: !torch }] }); setTorch(!torch) } catch { /* ignore */ }
   }
 
-  return (
+  // Portal to <body>: inside the field app the page sits under the app's own header and tabs,
+  // which hid the camera's close button. On <body> the camera covers the whole screen.
+  const close = () => { stop.current(); onClose() }
+  return createPortal(
     <div className="cam-overlay" role="dialog" aria-label="Scan code">
       <video ref={videoRef} className="cam-video" playsInline muted />
       <div className="cam-frame"><span /></div>
       <div className="cam-top">
         <span>📷 Point at the QR code or barcode</span>
-        <button className="cam-btn" onClick={() => { stop.current(); onClose() }} aria-label="Close">✕</button>
+        <button className="cam-btn" onClick={close} aria-label="Close">✕ Close</button>
       </div>
       {children && <div className="cam-card">{children}</div>}
       <div className="cam-bottom">
         {err ? <div className="cam-err">{err}</div> : <small>{photoMsg || 'Hold steady about 10–20 cm away · it reads automatically'}</small>}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <button className="cam-btn" onClick={close}>‹ Back</button>
           <button className="cam-btn" onClick={() => photoRef.current?.click()}>📸 Not reading? Take a photo</button>
           {torch !== null && <button className="cam-btn" onClick={toggleTorch}>{torch ? '🔦 Light off' : '🔦 Light on'}</button>}
         </div>
         <input ref={photoRef} type="file" accept="image/*" capture="environment" hidden onChange={onPhoto} />
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
