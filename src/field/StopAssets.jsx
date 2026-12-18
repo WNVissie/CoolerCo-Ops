@@ -2,6 +2,7 @@ import { useState } from 'react'
 import CameraScan, { codeCandidates } from '../components/CameraScan'
 import { assetRoles } from './fieldStops'
 import { lookupAsset } from './fieldStops'
+import { supabase } from '../lib/supabase'
 
 // The assets for one stop, always visible on the trip card:
 //   📦 Deliver  = the asset picked & prepared in the warehouse (RouteIQ preparation), else what was requested
@@ -40,7 +41,7 @@ export function plannedAssets(s, p, c, assets = {}) {
 
 const LABEL = { delivered: ['📦', 'Deliver'], removed: ['↩️', 'Remove'], repaired: ['🛠', 'Repair'] }
 
-export default function StopAssets({ stop, prep, kase, assets }) {
+export default function StopAssets({ stop, prep, kase, assets, level }) {
   const list = plannedAssets(stop, prep, kase, assets)
   const [checks, setChecks] = useState(() => Object.fromEntries(list.map(a => [a.role, savedCheck(stop.id, a.role)])))
   const [cam, setCam] = useState(null)
@@ -55,7 +56,12 @@ export default function StopAssets({ stop, prep, kase, assets }) {
     const found = (await lookupAsset(raw).catch(() => ({}))).asset
     const ids = new Set([...keys, found?.bar_code, found?.name, found?.local_code, found?.sap_number].filter(Boolean).map(String))
     const want = [a.code, a.name, a.sap, a.local].filter(Boolean).map(String)
-    const ok = want.length ? want.some(w => ids.has(w)) : null
+    let ok = want.length ? want.some(w => ids.has(w)) : null
+    // 🔁 088: nothing picked at "Load and store" / "Store only" -> check the model against the case (silent without 088)
+    if (ok === null && a.notPicked && (level === 'load_store' || level === 'store_only') && stop.case_number) {
+      const { data } = await supabase.rpc('coolerco_scan_flow_model_check', { p_case: stop.case_number, p_code: found?.bar_code || keys[0] || raw }).catch(() => ({}))
+      if (data && typeof data.ok === 'boolean') ok = data.ok
+    }
     const res = { code: found?.bar_code || keys[0] || raw, name: found?.name, base: found?.product_base, ok, at: Date.now() }
     localStorage.setItem(key(stop.id, a.role), JSON.stringify(res))
     setChecks(c => ({ ...c, [a.role]: res })); setBusy(null)
@@ -77,10 +83,14 @@ export default function StopAssets({ stop, prep, kase, assets }) {
               {a.name && !a.code && <span className="text3" style={{ fontSize: 11 }}>No barcode on record — match the asset number</span>}
               <span>{cleanBase(a.base) || '—'}{a.condition ? ` · ${a.condition}` : ''}{a.branding ? ` · ${a.branding}` : ''}</span>
               {a.prep && <span className="f-asset-prep">{a.prep.picked ? '✓' : '○'} Picked {a.prep.rtw ? '✓' : '○'} RTW {a.prep.packed ? '✓' : '○'} Packed</span>}
-              {a.notPicked && <span className="f-asset-warn">⚠ Warehouse has not picked an asset for this case</span>}
+              {a.notPicked && (level === 'store_only'
+                ? <span className="f-asset-prep">📦 Store only: scan the cooler you deliver. It must be a {cleanBase(a.base) || 'cooler of the asked model'}.</span>
+                : level === 'load_store'
+                  ? <span className="f-asset-prep">🔁 Load and store: any {cleanBase(a.base) || 'cooler of the asked model'}. Scan it at load.</span>
+                  : <span className="f-asset-warn">⚠ Warehouse has not picked an asset for this case</span>)}
               {ck && (
                 <span className={`f-asset-check ${ck.ok === true ? 'ok' : ck.ok === false ? 'bad' : ''}`}>
-                  {ck.ok === true ? '✅ Correct asset scanned' : ck.ok === false ? `⛔ Scanned ${ck.code}${ck.base ? ` (${cleanBase(ck.base)})` : ''} — not the planned asset` : `📷 Scanned ${ck.code}${ck.base ? ` (${cleanBase(ck.base)})` : ''}`}
+                  {ck.ok === true ? (a.notPicked ? '✅ Right model scanned' : '✅ Correct asset scanned') : ck.ok === false ? `⛔ Scanned ${ck.code}${ck.base ? ` (${cleanBase(ck.base)})` : ''} — ${a.notPicked ? 'not the asked model' : 'not the planned asset'}` : `📷 Scanned ${ck.code}${ck.base ? ` (${cleanBase(ck.base)})` : ''}`}
                 </span>
               )}
             </div>

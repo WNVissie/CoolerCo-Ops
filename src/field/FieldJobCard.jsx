@@ -25,7 +25,7 @@ export const findAsset = async code => (await lookupAsset(code)).asset
 
 // workshop = true: a workshop repair (script 083) - no stop, no customer / signature; closure reasons come from the
 // case rules of its case type (outcomes: [{ key, kind, label }]) instead of the POS service results.
-export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, assets, onDone, onCancel, workshop = false, outcomes = null }) {
+export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, assets, onDone, onCancel, workshop = false, outcomes = null, level }) {
   const planned = plannedAssets(stop, prep, kase, assets || {})
   const isRepair = /repair|decal/i.test(stop.case_type || '')
   const results = workshop && outcomes
@@ -119,6 +119,9 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
   const swapped = !!pDel?.code && !!delivered && delivered !== pDel.code && delAsset?.bar_code !== pDel.code
   const famA = families[delAsset?.product_base], famB = families[pDel?.base]
   const familyOk = swapped ? (famA && famB ? famA === famB : null) : null
+  // 🔁 088: no pick at "Load and store" / "Store only" -> the store scan is the pick; check the family against the asked model
+  const openFlow = !pDel?.code && !!delivered && (level === 'load_store' || level === 'store_only')
+  const openOk = openFlow && famA && famB ? famA === famB : null
 
   const addPhoto = async e => {
     const files = [...(e.target.files || [])].slice(0, 3 - photos.length)
@@ -139,6 +142,7 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
     if (!result) return setErr('Choose the service result.')
     if (!ok && !notes.trim()) return setErr('Add a note: why could the work not be done?')
     if (ok && pDel && !delivered) return setErr('Scan or type the asset you delivered.')
+    if (ok && openOk === false) return setErr('This cooler is not the model the case asks for. Scan the right cooler before you save.')
     if (ok && isRepair && hasCodes && !chosenRepairs.length) return setErr('Choose at least one repair done.')
     if (ok && isRepair && !hasCodes && !repairWork.trim()) return setErr('Describe the repair work done.')
     if (ok && photos.length < 2) return setErr('Successful service needs two photos.')
@@ -229,6 +233,12 @@ export default function FieldJobCard({ stop, driver, mode, prep, kase, contact, 
             </div>
           )
         })}
+        {openFlow && openOk !== null && (
+          <div className={`form-msg ${openOk ? 'ok' : 'err'}`} style={{ marginTop: 8 }}>
+            {openOk ? '✅ Right model family. This scan becomes the pick for the case.'
+              : '⛔ Not the model the case asks for. Scan the right cooler; the job card will not save with this one.'}
+          </div>
+        )}
         {swapped && (
           <div className={`form-msg ${familyOk === false ? 'err' : 'warn'}`} style={{ marginTop: 8 }}>
             {familyOk === false ? '⛔ Different product family than the picked asset — only swap within the same family. Check before you leave it.'

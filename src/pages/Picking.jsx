@@ -6,6 +6,8 @@ import CameraScan from '../components/CameraScan'
 import LabelPrompt, { labelAfterScan } from '../components/LabelPrompt'
 import PickingLegacy from './PickingLegacy'
 import ClientPicking from './ClientPicking'
+import RouteLoadCount from './RouteLoadCount'
+import { flowLabel } from './ScanFlow'
 import { useAccess } from '../lib/access'
 import { supabase } from '../lib/supabase'
 import { num, WAREHOUSES, WH_NAMES, whCaseName, condColor, CASE_TYPE_ICON } from '../lib/helpers'
@@ -126,6 +128,14 @@ function MagnumPicking({ field, switcher, onOther }) {
     return () => { live = false }
   }, [wh, day, tick])
   useEffect(() => { setData(null) }, [wh, day])
+  // 🔁 088: scan flow level per case ({} without 088 = today's pick, load and store everywhere)
+  const [flowOf, setFlowOf] = useState({})
+  useEffect(() => {
+    const ids = [...new Set((data?.lines || []).map(l => l.route_id).filter(Boolean))]
+    if (!ids.length) return setFlowOf({})
+    supabase.rpc('coolerco_scan_flow_for_routes', { p_routes: ids })
+      .then(({ data: d, error }) => setFlowOf(error || !Array.isArray(d) ? {} : Object.fromEntries(d.map(x => [x.case_number, x.level]))))
+  }, [data])
   const [clientOf, setClientOf] = useState({}) // case number → client code, for CoolerCo-numbered stops
   useEffect(() => {
     const nums = [...new Set((data?.lines || []).map(l => l.case_number).filter(looksCoolerCo))]
@@ -255,6 +265,7 @@ function MagnumPicking({ field, switcher, onOther }) {
                 <div className="prep-pills">
                   <span className={`tag tag-${s === ls.length ? 'green' : 'red'}`}>🎯 {s}/{ls.length} chosen</span>
                   <span className={`tag tag-${p === ls.length ? 'green' : 'orange'}`}>✅ {p}/{ls.length} picked</span>
+                  {[...new Set(ls.map(l => flowOf[l.case_number]).filter(v => v && v !== 'pick_load_store'))].map(v => <span key={v} className="tag tag-purple">🔁 {flowLabel(v)}</span>)}
                 </div>
               </summary>
               <div className="tbl-wrap">
@@ -309,6 +320,7 @@ function MagnumPicking({ field, switcher, onOther }) {
                   </tbody>
                 </table>
               </div>
+              {ls.some(l => flowOf[l.case_number] === 'store_only') && <RouteLoadCount routeId={r.route_id} />}
             </details>)
         })}
         <details className="sec" style={{ marginTop: 10 }}>

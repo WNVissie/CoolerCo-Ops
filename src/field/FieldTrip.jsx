@@ -9,7 +9,7 @@ import StopAssets from './StopAssets'
 import { loadProfile, has034 } from './fieldProfile'
 import { CrewRequests } from './FieldCrew'
 import { RouteWarehouse, RouteDelay, StopExtras } from './FieldRouteParts'
-import LoadTruck, { loadItems, useRouteLoads, loadedMap } from './FieldLoad'
+import LoadTruck, { loadItems, useRouteLoads, loadedMap, toLoad } from './FieldLoad'
 import { routeEvents033Ready, serverRouteEvents, pendingRouteRows } from './fieldStops'
 
 // My trip — read view of the routing app's route for this driver (planned + finalised in the routing app).
@@ -152,6 +152,13 @@ export default function FieldTrip() {
   // 🚚 Load truck (069): what is scanned onto each route's truck
   const routeIds = useMemo(() => (trip?.routes || []).map(r => r.id), [trip])
   const loads = useRouteLoads(routeIds)
+  // 🔁 088: scan flow level per case ({} without 088 = today's flow everywhere); saved on the phone for no signal
+  const [flows, setFlows] = useState({})
+  useEffect(() => {
+    if (!routeIds.length) return
+    cachedQuery('scan_flows:' + routeIds.join(','), () => supabase.rpc('coolerco_scan_flow_for_routes', { p_routes: routeIds }))
+      .then(d => setFlows(Object.fromEntries((Array.isArray(d) ? d : []).map(x => [x.case_number, x.level]))))
+  }, [routeIds.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
   const rEvents = useMemo(() => { const ids = new Set((trip?.re?.events || []).map(e => e.id)); return [...(trip?.re?.events || []), ...pendRoute.events.filter(e => !ids.has(e.id))] }, [trip, pendRoute])
   const rReports = useMemo(() => { const ids = new Set((trip?.re?.reports || []).map(e => e.id)); return [...(trip?.re?.reports || []), ...pendRoute.reports.filter(e => !ids.has(e.id))] }, [trip, pendRoute])
   // after something is sent, re-read the server state quietly (keeps the saved copy current too)
@@ -239,7 +246,7 @@ export default function FieldTrip() {
             {s.asset_count > 0 && <span className="tag tag-neutral">❄️ {s.asset_count}</span>}
           </div>
           {byProg[s.case_number] && <small className="f-stop-prog">📤 COM: {byProg[s.case_number].step} {byProg[s.case_number].step_status === 'done' ? '✓ done' : '· sent, waiting for COM'} {fmtTime(byProg[s.case_number].step_at)}{byProg[s.case_number].next_hint ? ` · ${byProg[s.case_number].next_hint}` : ''}</small>}
-          <StopAssets stop={s} prep={p} kase={c} assets={byAsset} />
+          <StopAssets stop={s} prep={p} kase={c} assets={byAsset} level={flows[s.case_number]} />
           {isOpen && (
             <>
               <div className="f-kv">
@@ -317,9 +324,9 @@ export default function FieldTrip() {
             {/^TEST-/.test(r.route_number || '') && <div className="f-testroute">🧪 <b>Test route</b> — made on the TEST system only. Real routes come from RouteIQ.</div>}
             <div className="f-progress"><div style={{ width: `${rs.length ? (rDone / rs.length) * 100 : 0}%` }} /></div>
             {(() => {
-              const items = loadItems(r, stops, byPrep), lm = loadedMap(loads.rows)
+              const items = loadItems(r, stops, byPrep, flows, byCase), lm = loadedMap(loads.rows)
               const started = rEvents.some(e => e.route_id === r.id && e.event_type === 'left_warehouse')
-              const notLoaded = items.filter(i => i.picked && !lm[i.case_number]).length
+              const notLoaded = items.filter(i => toLoad(i) && !lm[i.case_number]).length
               return <>
                 <LoadTruck route={r} items={items} loads={loads} driver={driver} started={started} />
                 {v033 && <RouteWarehouse route={r} driver={driver} events={rEvents.filter(e => e.route_id === r.id)} onSaved={refreshPending} notLoaded={loads.missing ? 0 : notLoaded} />}
@@ -355,7 +362,7 @@ export default function FieldTrip() {
       )}
       {card && (() => {
         const s = card.stop, p = byPrep[s.case_number], c = byCase[s.case_number]
-        return <FieldJobCard assets={byAsset} stop={s} driver={driver} mode={card.mode} prep={p} kase={c} contact={byPos[s.pos_local_code]}
+        return <FieldJobCard assets={byAsset} stop={s} driver={driver} mode={card.mode} prep={p} kase={c} contact={byPos[s.pos_local_code]} level={flows[s.case_number]}
           onCancel={() => setCard(null)} onDone={() => { setCard(null); refreshPending() }} />
       })()}
     </div>

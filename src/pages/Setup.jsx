@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import Topbar from '../components/Topbar'
 import { supabase } from '../lib/supabase'
+import ScanFlow from './ScanFlow'
 import { num, WAREHOUSES, WH_NAMES, ASSET_STATUSES, CONDITIONS, AREAS } from '../lib/helpers'
 
 // Admin setup: warehouse buildings/areas + their "what belongs here" rules,
@@ -10,7 +11,7 @@ export default function Setup() {
   useEffect(() => { supabase.auth.getUser().then(({ data }) => setUser(data.user)) }, [])
   return (
     <>
-      <Topbar title="Setup" sub="Warehouse locations · product families · tracking" />
+      <Topbar title="Setup" sub="Warehouse locations · product families · scan flow · tracking" />
       <div className="page-content">
         <details className="sec" open>
           <summary>🏠 Warehouse buildings, areas & rules</summary>
@@ -23,6 +24,10 @@ export default function Setup() {
         <details className="sec">
           <summary>🧬 Product families (interim, until COM has one base per product)</summary>
           <div className="sec-body"><Families by={user?.email} /></div>
+        </details>
+        <details className="sec">
+          <summary>🔁 Scan flow per client (pick, load and store)</summary>
+          <div className="sec-body"><ScanFlow /></div>
         </details>
         <details className="sec">
           <summary>📡 Tracking (GPS of drivers and technicians)</summary>
