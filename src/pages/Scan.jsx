@@ -70,6 +70,13 @@ export default function Scan({ field = false }) {
   const [quickWs, setQuickWs] = useState(() => keep('cc_scan_ws', '0') === '1')
   const [qc, setQc] = useState(null) // the last quick-scan card
   const gpsRef = useRef(null)
+  // ✅ OK flash: a good quick scan shows OK and the card goes by itself after 2 s (wrong place,
+  // duplicate, label to print and an open issue list stay until tapped)
+  useEffect(() => {
+    if (!qc || !isOkFlash(qc)) return
+    const t = setTimeout(() => setQc(c => (c?.id === qc.id && isOkFlash(c) ? null : c)), 2000)
+    return () => clearTimeout(t)
+  }, [qc])
   const savedToday = useRef(new Map()) // quick scans saved on this phone today (also while offline): code → time
   useEffect(() => put('cc_scan_mode', mode), [mode])
   useEffect(() => { if (scanLoc) put('cc_scan_loc', scanLoc) }, [scanLoc])
@@ -656,12 +663,24 @@ function IssuePicker({ initial = [], onSave, onCancel }) {
   )
 }
 
+const isOkFlash = qc => ['saved', 'queued'].includes(qc.status) && !qc.accepted && !qc.issueOpen && !qc.label
+
 // The compact quick-scan card. Badge = where the asset IS now (the area it was just scanned in) · bay from its COM status.
 function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, onClose, dark = false }) {
   if (qc.status === 'looking') return <div className={`quick-card${dark ? ' dark' : ''}`}><span className="spinner" /> Looking up {qc.code}…</div>
   if (qc.status === 'notfound') return <div className={`quick-card bad${dark ? ' dark' : ''}`}><b>❓ {qc.text}</b><div className="mono" style={{ fontSize: 11 }}>{String(qc.code).slice(0, 80)}</div>
     <div style={{ display: 'flex', marginTop: 6 }}><button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={onClose}>✕ Close</button></div></div>
   const a = qc.asset, bay = BAYS.find(b => b.key === qc.expBay)
+  if (isOkFlash(qc)) return (
+    <div className={`quick-card ok${dark ? ' dark' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <span style={{ fontSize: 34 }}>✅</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--green)' }}>OK</div>
+        <div className="mono" style={{ fontSize: 13 }}>{a.bar_code || a.name}{qc.status === 'queued' ? ' · 📵 saved on this phone' : ''}{qc.issues?.length ? ` · 📝 ${qc.issues.join(', ')}` : ''}</div>
+      </div>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => onIssueOpen(true)}>⚠ Issue?</button>
+    </div>
+  )
   const wrong = qc.areaOk === false || qc.whOk === false
   const state = { saving: ['⏳', 'Saving…'], saved: ['✅', qc.accepted ? 'Saved — accepted in this place (exception)' : 'Saved'], queued: ['📵', 'Saved on this phone — sends by itself'],
     error: ['⚠', 'Not saved: ' + (qc.text || '')], wrong: ['⚠', 'Wrong place — accept here?'],
