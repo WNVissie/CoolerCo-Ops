@@ -81,8 +81,9 @@ export default function Scan({ field = false }) {
 
   // ⚡ Quick scan: scan → compact card → saved. ✏️ Change opens the full scan.
   const [mode, setMode] = useState(() => keep('cc_scan_mode', 'quick'))
-  const [quickBay, setQuickBay] = useState(() => keep('cc_scan_bay', '')) // ⚡ the bay being scanned ('' = any bay)
-  useEffect(() => put('cc_scan_bay', quickBay), [quickBay])
+  // ⚡ the bay being scanned: null = not chosen yet on this visit (picked fresh each time), '' = any bay
+  const [quickBay, setQuickBay] = useState(null)
+  const [placeOpen, setPlaceOpen] = useState(true) // "Scanning in" stays open until the bay and area are picked
   const [scanLoc, setScanLoc] = useState(() => keep('cc_scan_loc', '')) // where the scanner is standing (building/area)
   const [quickWs, setQuickWs] = useState(() => keep('cc_scan_ws', '0') === '1')
   const [qc, setQc] = useState(null) // the last quick-scan card
@@ -104,7 +105,7 @@ export default function Scan({ field = false }) {
     const mine = locs.filter(l => l.warehouse_code === wh)
     if (mine.length === 1) setScanLoc(mine[0].id)
   }, [wh, scanLoc, locs])
-  useEffect(() => { if (scanLoc) setAreaHint(false) }, [scanLoc])
+  useEffect(() => { if (scanLoc && quickBay !== null) setAreaHint(false) }, [scanLoc, quickBay])
   useEffect(() => put('cc_scan_ws', quickWs ? '1' : '0'), [quickWs])
 
   useEffect(() => {
@@ -317,7 +318,8 @@ export default function Scan({ field = false }) {
     raw = String(raw || '').trim()
     if (!raw) return
     const whRow = whs.find(w => w.code === wh)
-    if (!scanPlace || !whRow) { setMsg({ type: 'warn', text: '📍 First choose where you are scanning — warehouse and area.' }); return }
+    if (!scanPlace || !whRow) { setMsg({ type: 'warn', text: '📍 First choose where you are scanning — warehouse and area.' }); setPlaceOpen(true); return }
+    if (quickBay === null) { setMsg({ type: 'warn', text: '🎨 First tap the bay you are scanning (or Any bay).' }); setPlaceOpen(true); setAreaHint(true); return }
     setMsg(null); setCode(''); setQc({ status: 'looking', code: raw })
     getGps().then(g => { gpsRef.current = g }) // in the background, used for the next save
     const { a, fromPhone, matchedBy, error } = await findAsset(raw)
@@ -444,8 +446,9 @@ export default function Scan({ field = false }) {
             </div>
             {mode === 'quick' ? (
               <>
-                <details className="sec" open={!scanPlace}>
-                  <summary>📍 Scanning in: {scanPlace ? <b>{scanPlace.label}{quickWs ? ' · Workshop' : ''}{quickBay ? ` · ${BAYS.find(b => b.key === quickBay)?.icon} ${BAYS.find(b => b.key === quickBay)?.label}` : ''}</b> : <span className="tag tag-orange">choose first</span>}</summary>
+                <details className="sec" open={placeOpen || !scanPlace || quickBay === null}>
+                  <summary onClick={e => { e.preventDefault(); setPlaceOpen(!(placeOpen || !scanPlace || quickBay === null)) }}>📍 Scanning in: {scanPlace ? <b>{scanPlace.label}{quickWs ? ' · Workshop' : ''}</b> : <span className="tag tag-orange">choose area</span>}
+                    {' · '}{quickBay === null ? <span className="tag tag-orange">choose bay</span> : <b>{quickBay ? `${BAYS.find(b => b.key === quickBay)?.icon} ${BAYS.find(b => b.key === quickBay)?.label}` : 'Any bay'}</b>}</summary>
                   <div className="sec-body">
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <select className="field-ctrl" style={{ flex: 1, minWidth: 140 }} value={wh} onChange={e => { setWh(e.target.value); setScanLoc('') }}>
@@ -457,15 +460,15 @@ export default function Scan({ field = false }) {
                         <button type="button" className={`seg-btn${quickWs ? ' on' : ''}`} onClick={() => setQuickWs(true)}>🛠 WS</button>
                       </div>
                     </div>
-                    <div className="field-lbl" style={{ marginTop: 8 }}>🎨 Bay you are scanning</div>
-                    <div className="seg" style={{ flexWrap: 'wrap' }}>
-                      <button type="button" className={`seg-btn${!quickBay ? ' on' : ''}`} onClick={() => setQuickBay('')}>Any bay</button>
-                      {SCAN_BAYS.map(b => <button type="button" key={b.key} className={`seg-btn${quickBay === b.key ? ' on' : ''}`} onClick={() => setQuickBay(b.key)}>{b.icon} {b.label}</button>)}
+                    <div className="field-lbl" style={{ marginTop: 8, ...(quickBay === null ? { color: 'var(--orange, #ea580c)', fontWeight: 700 } : {}) }}>🎨 Bay you are scanning{quickBay === null ? ': tap one' : ''}</div>
+                    <div className="seg" style={{ flexWrap: 'wrap', ...(areaHint && quickBay === null ? { outline: '2px solid #ea580c', outlineOffset: 3, borderRadius: 8 } : {}) }}>
+                      <button type="button" className={`seg-btn${quickBay === '' ? ' on' : ''}`} onClick={() => { setQuickBay(''); if (scanPlace) setPlaceOpen(false) }}>Any bay</button>
+                      {SCAN_BAYS.map(b => <button type="button" key={b.key} className={`seg-btn${quickBay === b.key ? ' on' : ''}`} onClick={() => { setQuickBay(b.key); if (scanPlace) setPlaceOpen(false) }}>{b.icon} {b.label}</button>)}
                     </div>
                     {areaHint && !scanPlace && wh && <div className="field-lbl" style={{ marginTop: 8, color: 'var(--orange, #ea580c)', fontWeight: 700 }}>👇 Tap the area you are in</div>}
                     <div className="bay-pick" style={{ marginTop: 8, ...(areaHint && !scanPlace && wh ? { outline: '2px solid #ea580c', outlineOffset: 3, borderRadius: 8 } : {}) }}>
                       {locs.filter(l => l.warehouse_code === wh).map(l => (
-                        <button type="button" key={l.id} className={`bay-tile bay-pending${scanPlace?.id === l.id ? ' on' : ''}`} onClick={() => setScanLoc(l.id)}>
+                        <button type="button" key={l.id} className={`bay-tile bay-pending${scanPlace?.id === l.id ? ' on' : ''}`} onClick={() => { setScanLoc(l.id); if (quickBay !== null) setPlaceOpen(false) }}>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><PlaceBadge area={quickWs ? 'WS' : l.area} size={16} />{l.building}{l.area !== 'MAIN' ? ` · ${l.area}` : ''}</span>
                         </button>))}
                     </div>
@@ -473,7 +476,9 @@ export default function Scan({ field = false }) {
                 </details>
                 <form onSubmit={e => { e.preventDefault(); quickScan(code, timer.current.wasScanner(code.trim()) ? 'scanner' : 'typed') }} className="scan-find">
                   <button type="button" className="btn btn-primary scan-cam-btn" onClick={() => {
-                    if (scanPlace) { setMsg(null); setCam(true); return }
+                    if (scanPlace && quickBay !== null) { setMsg(null); setCam(true); return }
+                    setPlaceOpen(true)
+                    if (scanPlace) { setMsg({ type: 'warn', text: '🎨 Tap the bay you are scanning (or Any bay), then tap Scan.' }); setAreaHint(true); return }
                     const n = locs.filter(l => l.warehouse_code === wh).length
                     setMsg({ type: 'warn', text: !wh ? '📍 Choose the warehouse first, then tap the area you are in.' : n ? '📍 Tap the area you are in (one of the tiles under the bay), then tap Scan.' : '📍 This warehouse has no areas set up yet.' })
                     setAreaHint(true)
