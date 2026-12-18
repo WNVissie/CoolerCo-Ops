@@ -26,7 +26,21 @@ const MAX_PHOTOS = 6
 const TENANT = 'tenant_coolerco'
 const keep = (k, d) => { try { return localStorage.getItem(k) ?? d } catch { return d } }
 const put = (k, v) => { try { localStorage.setItem(k, v) } catch { /* ignore */ } }
-const buzz = bad => { try { navigator.vibrate?.(bad ? [160, 80, 160, 80, 160] : 60) } catch { /* ignore */ } }
+// Vibrate (Android) + a short beep (iPhone has no vibrate in the browser): one high beep = OK, three low = look
+let audio
+const beep = bad => {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)()
+    if (audio.state === 'suspended') audio.resume()
+    const tones = bad ? [0, 0.18, 0.36] : [0]
+    for (const at of tones) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at
+      o.frequency.value = bad ? 330 : 1320; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12)
+      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.13)
+    }
+  } catch { /* no sound */ }
+}
+const buzz = bad => { try { navigator.vibrate?.(bad ? [160, 80, 160, 80, 160] : 60) } catch { /* ignore */ } beep(bad) }
 
 export default function Scan({ field = false }) {
   const [code, setCode] = useState('')
@@ -77,6 +91,7 @@ export default function Scan({ field = false }) {
     const t = setTimeout(() => setQc(c => (c?.id === qc.id && isOkFlash(c) ? null : c)), 2000)
     return () => clearTimeout(t)
   }, [qc])
+  const [lastOk, setLastOk] = useState(null) // the strip that stays: last saved cooler + how many today on this phone
   const savedToday = useRef(new Map()) // quick scans saved on this phone today (also while offline): code → time
   useEffect(() => put('cc_scan_mode', mode), [mode])
   useEffect(() => { if (scanLoc) put('cc_scan_loc', scanLoc) }, [scanLoc])
@@ -314,7 +329,7 @@ export default function Scan({ field = false }) {
     const dup = await scannedToday(a)
     if (dup) { buzz(true); setQc({ ...card, status: 'duplicate', dup }); return }
     if (card.areaOk === false || card.whOk === false) { buzz(true); setQc({ ...card, status: 'wrong' }); return }
-    buzz(false); await quickSave(card)
+    await quickSave(card)
   }
   // issues: ticked after the scan (no barcode, rusted inside …). Saved as a newer scan of the same cooler with
   // the issues in its note — kept for reference only; the cooler's status does not change (e.g. stays RTW).
@@ -349,7 +364,13 @@ export default function Scan({ field = false }) {
       created_at: new Date().toISOString(),
     }
     const res = await persist(row, [], a.bar_code || a.name)
-    if (!res.error) savedToday.current.set(a.bar_code || a.name, { day: new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' }), at: row.created_at, where: card.place.label })
+    if (!res.error) {
+      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Johannesburg' })
+      savedToday.current.set(a.bar_code || a.name, { day, at: row.created_at, where: card.place.label })
+      const n = [...savedToday.current.values()].filter(v => v.day === day).length
+      setLastOk({ code: a.bar_code || a.name, at: row.created_at, n, queued: res.queued })
+      buzz(false)
+    } else buzz(true)
     setQc({ ...card, status: res.error ? 'error' : res.queued ? 'queued' : 'saved', text: res.error, accepted: card.areaOk === false || card.whOk === false, issues: res.error ? card.issues : (issues.length ? issues : card.issues) })
     if (!res.error) loadRecent()
   }
@@ -442,7 +463,9 @@ export default function Scan({ field = false }) {
                 </form>
                 {cam && <CameraScan continuous paused={qc?.status === 'wrong' || qc?.status === 'duplicate' || qc?.status === 'looking' || !!qc?.issueOpen} onClose={() => setCam(false)} onResult={txt => quickScan(txt, 'camera')}>
                   {qc && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} onClose={() => setQc(null)} dark />}
+                  <LastOkStrip last={lastOk} dark />
                 </CameraScan>}
+                {!cam && <LastOkStrip last={lastOk} />}
                 {qc && !cam && <QuickCard qc={qc} onAccept={() => quickSave(qc)} onSkip={() => setQc({ ...qc, status: 'skipped' })} onChange={() => openFull(qc)} onIssueOpen={o => setQc({ ...qc, issueOpen: o })} onIssues={list => quickSave(qc, list)} onClose={() => setQc(null)} />}
                 <PlaceLegend />
               </>
@@ -663,6 +686,15 @@ function IssuePicker({ initial = [], onSave, onCancel }) {
   )
 }
 
+// Stays on screen: proof the last cooler was saved, and the count on this phone today
+function LastOkStrip({ last, dark = false }) {
+  if (!last) return null
+  const t = new Date(last.at).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Johannesburg' })
+  return <div className={`quick-card ok${dark ? ' dark' : ''}`} style={{ marginTop: 6, padding: '6px 10px', fontSize: 13 }}>
+    ✓ Last saved <b className="mono">{last.code}</b> at {t}{last.queued ? ' (on this phone)' : ''} · <b>{last.n}</b> scanned today
+  </div>
+}
+
 const isOkFlash = qc => ['saved', 'queued'].includes(qc.status) && !qc.accepted && !qc.issueOpen && !qc.label
 
 // The compact quick-scan card. Badge = where the asset IS now (the area it was just scanned in) · bay from its COM status.
@@ -686,7 +718,7 @@ function QuickCard({ qc, onAccept, onSkip, onChange, onIssueOpen, onIssues, onCl
     error: ['⚠', 'Not saved: ' + (qc.text || '')], wrong: ['⚠', 'Wrong place — accept here?'],
     duplicate: ['🔁', `Duplicate scan: already scanned today at ${qc.dup ? new Date(qc.dup.at).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Africa/Johannesburg' }) : ''} by ${qc.dup?.by || ''}${qc.dup?.where ? ' · ' + qc.dup.where : ''}. Not saved again.`], skipped: ['⏭', 'Skipped — not saved'] }[qc.status] || ['', '']
   return (
-    <div className={`quick-card${qc.status === 'duplicate' ? ' warn' : wrong && qc.status !== 'saved' ? ' bad' : wrong ? ' warn' : ' ok'}${dark ? ' dark' : ''}`}>
+    <div className={`quick-card${qc.status === 'error' ? ' bad' : qc.status === 'duplicate' ? ' warn' : wrong && qc.status !== 'saved' ? ' bad' : wrong ? ' warn' : ' ok'}${dark ? ' dark' : ''}`}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
         <PlaceBadge area={qc.ws ? 'WS' : qc.place?.area} bay={qc.expBay} size={40} title="Where it is now" />
         <div style={{ minWidth: 0, flex: 1 }}>
