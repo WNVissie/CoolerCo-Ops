@@ -186,5 +186,6 @@ Helpers in `src/lib/helpers.js` (single source: statuses, SLA, case types, `case
 | 081 | Job card fault / repair codes (COM repair names) + SmartSpares spares |
 | 082, 083 | Workshop candidates UAT first; workshop job card on the phone (stop optional) |
 | 084, 085 | Magnum bay board (read only); stock recon CoolerCo vs COM + day-end schedule |
+| 090 | Case flags 🧹 Open duplicate workshop cases (open RAW after a Solved RAW, no case between, no date limit) + 🚫 Queue COM cancel (CANCELATION REQUESTED BY USER, source duplicate_cancel, passes the 087 warehouse gate). APPLIED on TEST 19 Dec |
 
 Not in GitHub: 011 (never made), 045–047 and 036b / 048b (TEST demo data and logins, sent to Wanda only). Reserved: 074, 075.
